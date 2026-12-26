@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <title>Sistem Evaluasi APBDes Kecamatan</title>
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <!-- Loading Overlay -->
+  <div id="loadingOverlay" class="loading-overlay">
+    <div class="spinner"></div>
+    <div id="loadingText" style="font-weight:700;font-size:14px;">Memuat Sistem Evaluasi APBDes...</div>
+  </div>
+
+  <!-- ================= LOGIN PORTAL DUAL-ROLE ================= -->
+  <div id="loginScreen" class="login-screen">
+    <div class="login-card">
+      <div class="login-hero">
+        <div>
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="brand-emblem" style="width:46px;height:46px;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="24" height="24">
+                <path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/>
+                <path d="M9 12l2 2 4-4"/>
+              </svg>
+            </div>
+            <div>
+              <div style="font-size:12px;opacity:0.85;text-transform:uppercase;letter-spacing:0.06em;font-weight:700;" id="loginKabName">Pemerintah Kabupaten Penajam Paser Utara</div>
+              <div style="font-size:15px;font-weight:800;" id="loginKecName">Kecamatan Waru</div>
+            </div>
+          </div>
+          <h1>Sistem Evaluasi APBDes Kecamatan</h1>
+          <p>Alur terpadu pengajuan dokumen PDF oleh <b>Pemerintah Desa</b> dan evaluasi resmi oleh <b>Tim Evaluasi Kecamatan</b>.</p>
+        </div>
+
+        <div class="login-flow-list">
+          <div class="login-flow-item">
+            <div class="login-flow-num">1</div>
+            <div><b>Input oleh Desa</b><br>Unggah PDF Dokumen Utama, Penunjang Desa &amp; Alat Verifikasi (1.1–2.4.7), lalu kirim ke Kecamatan.</div>
+          </div>
+          <div class="login-flow-item">
+            <div class="login-flow-num">2</div>
+            <div><b>Evaluasi oleh Kecamatan</b><br>Verifikasi aturan 3 hari BPD, nilai kesesuaian Ya/Tidak, atau kembalikan untuk perbaikan.</div>
+          </div>
+          <div class="login-flow-item">
+            <div class="login-flow-num">3</div>
+            <div><b>Perbaikan &amp; Pengesahan</b><br>Desa dapat merevisi PDF yang dikembalikan. Status final terkunci hingga seluruh PDF wajib lengkap.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="login-form-pane">
+        <div style="margin-bottom:14px;">
+          <h2 style="margin:0;font-size:20px;font-weight:800;">Masuk ke Aplikasi</h2>
+          <div style="font-size:12.5px;color:var(--text-muted);margin-top:4px;">Pilih peran Anda untuk melanjutkan</div>
+        </div>
+
+        <div class="role-switch">
+          <button type="button" id="roleBtnDesa" class="role-switch-btn active" onclick="selectLoginRole('DESA')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-4h6v4"/></svg>
+            Operator Desa
+          </button>
+          <button type="button" id="roleBtnKec" class="role-switch-btn" onclick="selectLoginRole('KECAMATAN')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/></svg>
+            Tim Kecamatan
+          </button>
+        </div>
+
+        <form onsubmit="handleLoginSubmit(event)">
+          <div id="loginDesaGroup" class="form-group">
+            <label class="form-label">Pilih Nama Desa *</label>
+            <select id="loginIdDesa" class="form-control">
+              <option value="">-- Memuat daftar desa --</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" id="loginOperatorLabel">Nama Operator / Sekdes (opsional)</label>
+            <input type="text" id="loginOperatorName" class="form-control" placeholder="Contoh: Budi (Sekdes) — untuk jejak Audit Log">
+          </div>
+          <div class="form-group">
+            <label class="form-label" id="loginPinLabel">Kode Akses / PIN Desa *</label>
+            <input type="password" id="loginPin" class="form-control" placeholder="Masukkan kode akses" required autocomplete="off">
+          </div>
+
+          <div id="loginErrorBox" class="alert alert-danger" style="display:none;padding:10px 12px;margin-bottom:12px;"></div>
+
+          <button type="submit" id="loginSubmitBtn" class="btn btn-primary" style="width:100%;padding:11px;font-size:14px;">
+            Masuk sebagai Operator Desa
+          </button>
+        </form>
+
+        <div id="loginDefaultHint" class="alert alert-info" style="margin-top:16px;margin-bottom:0;font-size:12px;padding:10px 12px;display:none;">
+          <div>
+            <b>Kode Akses Awal (Demo):</b><br>
+            &bull; Operator Desa: <code>123456</code><br>
+            &bull; Tim Evaluasi Kecamatan: <code>admin2026</code><br>
+            <span style="opacity:0.85;">Segera ganti di menu <b>Desa, Tim &amp; Regulasi</b> setelah login pertama.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sidebar Backdrop (Mobile) -->
+  <div id="sidebarBackdrop" class="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
+
+  <div id="appShell" class="app-shell" style="display:none;">
+    <!-- Sidebar -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-emblem">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22">
+            <path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">Evaluasi APBDes</div>
+          <div class="brand-sub" id="sidebarKecName">Kecamatan Waru</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-group-label">Menu Utama</div>
+        <button class="nav-btn active" data-view="dashboard" onclick="navigate('dashboard')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          Dashboard
+        </button>
+        <button id="navBtnDesa" class="nav-btn" data-view="desa" onclick="navigate('desa')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-4h6v4"/></svg>
+          <span id="navLabelDesa">Desa, Tim &amp; Regulasi</span>
+          <span class="sidebar-badge" id="badgeDesaCount">0</span>
+        </button>
+
+        <div class="nav-group-label">Alur Kerja Evaluasi</div>
+        <button class="nav-btn" data-view="tahap1" onclick="navigate('tahap1')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span id="navLabelTahap1">Tahap 1: Kelengkapan</span>
+          <span class="sidebar-badge" id="badgePdfPct">0%</span>
+        </button>
+        <button class="nav-btn" data-view="tahap2" onclick="navigate('tahap2')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+          <span id="navLabelTahap2">Tahap 2: Lembar Kerja</span>
+        </button>
+        <button class="nav-btn" data-view="laporan" onclick="navigate('laporan')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          Cetak &amp; Ekspor Hasil
+        </button>
+
+        <div class="nav-group-label" id="navGroupAudit">Pengawasan</div>
+        <button id="navBtnAudit" class="nav-btn" data-view="audit" onclick="navigate('audit')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          Log Audit Sistem
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div style="font-weight:700;color:#fff;" id="sidebarActorName">Pengguna</div>
+        <div style="opacity:0.85;margin-top:2px;" id="sidebarRoleLabel">PDF wajib &bull; Maks. 20 MB/file</div>
+        <div class="sidebar-footer-links">
+          <a id="linkSpreadsheet" href="#" target="_blank" rel="noopener" class="sidebar-chip kec-only">Database Sheet</a>
+          <a id="linkRootFolder" href="#" target="_blank" rel="noopener" class="sidebar-chip kec-only">Folder Drive</a>
+          <button class="sidebar-chip kec-only" onclick="handleInitSystem()">Cek Sistem</button>
+          <button class="sidebar-chip" style="background:rgba(239,68,68,0.35);" onclick="handleLogout()">Keluar</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Container -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="menu-toggle" onclick="toggleSidebar(true)" aria-label="Buka Menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div class="topbar-title-wrap">
+            <div class="topbar-title" id="topbarTitle">Dashboard Evaluasi APBDes</div>
+            <div class="topbar-subtitle" id="topbarSubtitle">Ringkasan kelengkapan dokumen PDF &amp; antrean evaluasi kecamatan</div>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <span id="topbarRolePill" class="role-pill hide-sm">-</span>
+          <select id="globalEvalSwitcher" class="eval-switcher" onchange="selectEvaluasi(this.value)" title="Pilih Evaluasi Desa Aktif">
+            <option value="">-- Pilih Evaluasi Desa --</option>
+          </select>
+          <button class="btn btn-icon" id="themeToggleBtn" onclick="toggleTheme()" title="Mode Gelap / Terang" aria-label="Ubah Tema">
+            <svg id="themeIconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+          <button id="topbarPrimaryBtn" class="btn btn-primary btn-sm" onclick="handleTopbarPrimaryAction()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span class="hide-sm" id="topbarPrimaryLabel">Desa / Evaluasi</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- ================= VIEW: DASHBOARD ================= -->
+        <section id="view-dashboard" class="view-panel active">
+          <div id="dashboardDelayAlert"></div>
+          <div id="dashboardKpis" class="kpi-grid"></div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Antrean Evaluasi &amp; Kelengkapan PDF per Desa</h3>
+                <div class="card-subtitle">Aturan 3 hari penyampaian pasca kesepakatan BPD &amp; validasi wajib unggahan PDF</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <select id="filterStatusEval" class="form-control" style="width:auto;padding:6px 10px;" onchange="renderDashboard()">
+                  <option value="">Semua Status</option>
+                  <option value="Draft Desa">Draft Desa</option>
+                  <option value="Menunggu Evaluasi">Menunggu Evaluasi</option>
+                  <option value="Perbaikan Diajukan">Perbaikan Diajukan</option>
+                  <option value="Perlu Perbaikan">Perlu Perbaikan</option>
+                  <option value="Disetujui Camat">Disetujui Camat</option>
+                </select>
+                <button class="btn btn-outline btn-sm" onclick="refreshAllData()">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                  Segarkan
+                </button>
+                <button class="btn btn-primary btn-sm" onclick="openModalBuatEvaluasi()">+ Mulai Evaluasi</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Desa &amp; Jenis</th>
+                    <th>Tgl BPD / Terima</th>
+                    <th>Status 3 Hari BPD</th>
+                    <th style="min-width:170px;">Kelengkapan PDF</th>
+                    <th>Status Evaluasi</th>
+                    <th>Folder Drive</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="dashboardEvalTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Status Repositori Regulasi Tim Evaluasi</h3>
+                <button class="btn btn-soft btn-xs" onclick="navigate('desa', 'regulasi')">Kelola PDF</button>
+              </div>
+              <div class="card-body" id="dashboardRegulasiSummary"></div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Aktivitas Audit Terbaru</h3>
+                <button class="btn btn-soft btn-xs" onclick="navigate('audit')">Lihat Semua</button>
+              </div>
+              <div class="card-body" id="dashboardAuditSummary"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= VIEW: DESA, TIM & REGULASI ================= -->
+        <section id="view-desa" class="view-panel">
+          <div class="card">
+            <div class="tabs">
+              <button class="tab-btn active" data-desatab="daftar" onclick="switchDesaTab('daftar')">Daftar Desa &amp; Folder Drive</button>
+              <button class="tab-btn" data-desatab="tim" onclick="switchDesaTab('tim')">Tim Evaluasi &amp; Kop Surat</button>
+              <button class="tab-btn" data-desatab="regulasi" onclick="switchDesaTab('regulasi')">Repositori PDF Regulasi Tim</button>
+            </div>
+
+            <!-- Tab: Daftar Desa -->
+            <div id="desatab-daftar" class="card-body">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
+                <div>
+                  <h3 style="margin:0;font-size:15px;">Master Desa &amp; Sub-Folder Otomatis</h3>
+                  <div class="card-subtitle">Setiap desa/evaluasi baru otomatis membuat 4 sub-folder: Dokumen_Utama_PDF, Dokumen_Penunjang_PDF, Alat_Verifikasi_PDF, Hasil_Evaluasi</div>
+                </div>
+                <button class="btn btn-primary btn-sm" onclick="openModalTambahDesa()">+ Tambah Desa Baru</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Nama Desa</th>
+                      <th>Tahun Aktif</th>
+                      <th>Status</th>
+                      <th>Folder Induk Desa di Drive</th>
+                      <th>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="desaTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Tab: Tim Evaluasi -->
+            <div id="desatab-tim" class="card-body" style="display:none;">
+              <form onsubmit="handleSaveTeamSettings(event)">
+                <div class="grid-2">
+                  <div>
+                    <h4 style="margin:0 0 12px;color:var(--primary-dark);">Identitas Kecamatan &amp; Kop Surat</h4>
+                    <div class="form-group">
+                      <label class="form-label">Nama Kecamatan</label>
+                      <input type="text" id="setNamaKecamatan" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label">Nama Kabupaten</label>
+                      <input type="text" id="setNamaKabupaten" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label">Alamat Kantor Kecamatan</label>
+                      <input type="text" id="setAlamatKantor" class="form-control">
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label">Tahun Anggaran Default</label>
+                      <input type="number" id="setTahunDefault" class="form-control" min="2020" max="2040">
+                    </div>
+                  </div>
+                  <div>
+                    <h4 style="margin:0 0 12px;color:var(--primary-dark);">Susunan Tim Evaluasi APBDes</h4>
+                    <div class="form-group">
+                      <label class="form-label">Ketua Tim (Camat)</label>
+                      <input type="text" id="setKetuaTim" class="form-control" required>
+                    </div>
+                    <div class="grid-2">
+                      <div class="form-group">
+                        <label class="form-label">Jabatan Ketua</label>
+                        <input type="text" id="setJabatanKetua" class="form-control">
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">NIP Ketua</label>
+                        <input type="text" id="setNipKetua" class="form-control">
+                      </div>
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label">Sekretaris Tim (Kasi PMD)</label>
+                      <input type="text" id="setSekretarisTim" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label">Jabatan Sekretaris</label>
+                      <input type="text" id="setJabatanSekretaris" class="form-control">
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label">Anggota Tim (Unsur Kecamatan &amp; UPT terkait)</label>
+                      <textarea id="setAnggotaTim" class="form-control" rows="4"></textarea>
+                    </div>
+                  </div>
+                </div>
+                <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:8px;">
+                  <button type="submit" class="btn btn-primary">Simpan Pengaturan Tim</button>
+                </div>
+              </form>
+
+              <hr style="border:none;border-top:1px solid var(--border);margin:24px 0;">
+              <form onsubmit="handleChangeKecamatanPin(event)" style="max-width:540px;">
+                <h4 style="margin:0 0 6px;color:var(--primary-dark);">Keamanan Kode Akses Tim Evaluasi Kecamatan</h4>
+                <div class="form-hint" style="margin-bottom:12px;">Ganti PIN default (<code>admin2026</code>) agar panel evaluasi Kecamatan terlindungi dari akses Operator Desa.</div>
+                <div class="grid-2">
+                  <div class="form-group">
+                    <label class="form-label">Kode Akses Lama *</label>
+                    <input type="password" id="kecOldPin" class="form-control" required autocomplete="off">
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label">Kode Akses Baru (min. 6 karakter) *</label>
+                    <input type="password" id="kecNewPin" class="form-control" minlength="6" required autocomplete="off">
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-warning btn-sm">Perbarui Kode Akses Kecamatan</button>
+              </form>
+            </div>
+
+            <!-- Tab: Regulasi Tim -->
+            <div id="desatab-regulasi" class="card-body" style="display:none;">
+              <div class="alert alert-info">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                <div>
+                  <strong>Repositori PDF Regulasi Tim Evaluasi:</strong> Unggah sekali 7 dokumen acuan Perbup/Perda di sini (tersimpan otomatis di folder <code>Regulasi_Tim_Evaluasi_PDF</code>). Setiap evaluasi desa baru otomatis mewarisi dokumen acuan ini dan dapat disinkronkan ulang kapan saja.
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Kode</th>
+                      <th>Dokumen Regulasi Acuan</th>
+                      <th>Nomor &amp; Tanggal</th>
+                      <th>File PDF (Wajib PDF)</th>
+                      <th>Catatan</th>
+                      <th>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="regulasiTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= VIEW: TAHAP 1 KELENGKAPAN ================= -->
+        <section id="view-tahap1" class="view-panel">
+          <div id="tahap1Container"></div>
+        </section>
+
+        <!-- ================= VIEW: TAHAP 2 LEMBAR KERJA ================= -->
+        <section id="view-tahap2" class="view-panel">
+          <div id="tahap2Container"></div>
+        </section>
+
+        <!-- ================= VIEW: CETAK & EKSPOR ================= -->
+        <section id="view-laporan" class="view-panel">
+          <div id="laporanContainer"></div>
+        </section>
+
+        <!-- ================= VIEW: AUDIT LOG ================= -->
+        <section id="view-audit" class="view-panel">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Log Audit Sistem &amp; Pengecualian Resmi</h3>
+                <div class="card-subtitle">Merekam seluruh unggahan PDF, revisi, pengecualian wajib, perubahan status, dan pengesahan evaluasi</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input type="text" id="auditFilterText" class="form-control" style="width:220px;padding:6px 10px;" placeholder="Cari aksi / aktor / detail..." oninput="renderAuditLogsTable()">
+                <button class="btn btn-outline btn-sm" onclick="loadAuditLogs()">Muat Ulang</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Waktu</th>
+                    <th>Aktor</th>
+                    <th>Aksi</th>
+                    <th>ID Evaluasi</th>
+                    <th>Detail</th>
+                  </tr>
+                </thead>
+                <tbody id="auditLogTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- ================= CUSTOM MODALS (ZERO alert/confirm/prompt) ================= -->
+
+  <!-- Modal: Confirm / Info Dialog -->
+  <div id="customConfirmBackdrop" class="modal-backdrop">
+    <div class="modal" style="max-width:460px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="confirmTitle">Konfirmasi</h3>
+        <button class="btn btn-icon" onclick="closeConfirmModal(false)" aria-label="Tutup">&times;</button>
+      </div>
+      <div class="modal-body" id="confirmMessage" style="line-height:1.55;"></div>
+      <div class="modal-footer">
+        <button id="confirmCancelBtn" class="btn btn-outline" onclick="closeConfirmModal(false)">Batal</button>
+        <button id="confirmOkBtn" class="btn btn-primary" onclick="closeConfirmModal(true)">Ya, Lanjutkan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Tambah Desa Baru -->
+  <div id="modalTambahDesa" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">Tambah Desa Baru &amp; Auto-Create Folder Drive</h3>
+        <button class="btn btn-icon" onclick="closeModal('modalTambahDesa')">&times;</button>
+      </div>
+      <form onsubmit="submitTambahDesa(event)">
+        <div class="modal-body">
+          <div class="alert alert-info" style="margin-bottom:14px;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <div>Sistem akan otomatis membuat folder <code>[Nama_Desa]_[TA]_[APBDes|Perubahan]</code> lengkap dengan 4 sub-folder PDF di Google Drive.</div>
+          </div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label class="form-label">Nama Desa *</label>
+              <input type="text" id="tdNamaDesa" class="form-control" placeholder="Contoh: Desa Sesulu" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Tahun Anggaran *</label>
+              <input type="number" id="tdTahun" class="form-control" min="2020" max="2040" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Kode Akses / PIN Login Desa (min. 6 karakter) *</label>
+            <input type="text" id="tdKodeAkses" class="form-control" value="123456" minlength="6" required placeholder="Contoh: sesulu26">
+            <div class="form-hint">Bagikan kode ini kepada Operator/Sekdes untuk login &amp; mengunggah PDF pengajuan desa.</div>
+          </div>
+          <div class="form-group">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">
+              <input type="checkbox" id="tdBuatEval" checked onchange="document.getElementById('tdEvalExtra').style.display=this.checked?'block':'none'">
+              Sekaligus buat sesi Evaluasi APBDes pertama untuk desa ini
+            </label>
+          </div>
+          <div id="tdEvalExtra">
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label">Jenis Evaluasi</label>
+                <select id="tdJenis" class="form-control">
+                  <option value="APBDes">APBDes (Murni)</option>
+                  <option value="Perubahan APBDes">Perubahan APBDes</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Tanggal Sepakat BPD</label>
+                <input type="date" id="tdTglBpd" class="form-control">
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Tanggal Terima Dokumen di Kecamatan</label>
+              <input type="date" id="tdTglTerima" class="form-control">
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="closeModal('modalTambahDesa')">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan &amp; Buat Folder Drive</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Buat Evaluasi Baru -->
+  <div id="modalBuatEvaluasi" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">Mulai Sesi Evaluasi Baru</h3>
+        <button class="btn btn-icon" onclick="closeModal('modalBuatEvaluasi')">&times;</button>
+      </div>
+      <form onsubmit="submitBuatEvaluasi(event)">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label">Pilih Desa *</label>
+            <select id="beIdDesa" class="form-control" required></select>
+          </div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label class="form-label">Jenis Evaluasi *</label>
+              <select id="beJenis" class="form-control" required>
+                <option value="APBDes">APBDes (Murni)</option>
+                <option value="Perubahan APBDes">Perubahan APBDes</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Tahun Anggaran *</label>
+              <input type="number" id="beTahun" class="form-control" min="2020" max="2040" required>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label class="form-label">Tanggal Sepakat BPD</label>
+              <input type="date" id="beTglBpd" class="form-control">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Tanggal Terima Dokumen</label>
+              <input type="date" id="beTglTerima" class="form-control">
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Catatan Awal</label>
+            <textarea id="beCatatan" class="form-control" rows="2" placeholder="Opsional..."></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="closeModal('modalBuatEvaluasi')">Batal</button>
+          <button type="submit" class="btn btn-primary">Buat Evaluasi &amp; Folder PDF</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Upload PDF (Chunked Base64 + Validasi Ketat) -->
+  <div id="modalUploadPdf" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title" id="uploadModalTitle">Unggah Alat Verifikasi PDF</h3>
+        <button class="btn btn-icon" id="uploadCloseBtn" onclick="cancelAndCloseUploadModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="uploadItemContext" style="margin-bottom:12px;font-size:12.5px;color:var(--text-secondary);"></div>
+        <div id="uploadDropzone" class="dropzone" onclick="document.getElementById('pdfFileInput').click()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <div style="font-weight:700;font-size:14px;">Klik untuk memilih file PDF atau seret ke sini</div>
+          <div class="form-hint" style="margin-top:4px;">Wajib ekstensi <b>.pdf</b>, MIME <b>application/pdf</b>, header magic bytes <b>%PDF-</b> &bull; Maks. <b>20 MB</b></div>
+        </div>
+        <input type="file" id="pdfFileInput" accept=".pdf,application/pdf" style="display:none;" onchange="handlePdfFileSelected(this.files[0])">
+
+        <div id="uploadSelectedInfo" style="display:none;margin-top:14px;" class="card">
+          <div class="card-body" style="padding:12px 14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+              <div>
+                <div style="font-weight:700;" id="uploadFileName">-</div>
+                <div style="font-size:12px;color:var(--text-muted);" id="uploadFileMeta">-</div>
+              </div>
+              <span class="badge badge-success" id="uploadValidBadge">PDF Valid</span>
+            </div>
+            <div class="form-group" style="margin-top:10px;margin-bottom:0;">
+              <label class="form-label">Nama File Tersanitasi di Google Drive</label>
+              <input type="text" id="uploadDesiredName" class="form-control">
+            </div>
+          </div>
+        </div>
+
+        <div id="uploadValidationError" class="alert alert-danger" style="display:none;margin-top:12px;margin-bottom:0;"></div>
+
+        <div id="uploadProgressArea" style="display:none;margin-top:14px;">
+          <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:6px;">
+            <span id="uploadProgressStatus">Menyiapkan unggahan...</span>
+            <span id="uploadProgressPct">0%</span>
+          </div>
+          <div class="progress-wrap" style="height:10px;">
+            <div id="uploadProgressFill" class="progress-fill" style="width:0%;"></div>
+          </div>
+          <div class="form-hint" id="uploadProgressDetail">Mengunggah secara bertahap (chunked base64)...</div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="uploadCancelBtn" onclick="cancelAndCloseUploadModal()">Tutup</button>
+        <button type="button" class="btn btn-primary" id="uploadStartBtn" onclick="startChunkedPdfUpload()" disabled>Unggah PDF ke Drive</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Preview PDF Tersemat -->
+  <div id="modalPdfViewer" class="modal-backdrop">
+    <div class="modal modal-xl">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title" id="viewerTitle">Pratinjau Dokumen PDF</h3>
+          <div style="font-size:11.5px;color:var(--text-muted);" id="viewerMeta"></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <a id="viewerOpenDrive" href="#" target="_blank" rel="noopener" class="btn btn-soft btn-sm">Buka di Drive</a>
+          <button class="btn btn-icon" onclick="closePdfViewer()">&times;</button>
+        </div>
+      </div>
+      <div class="modal-body" style="padding:12px;display:flex;flex-direction:column;gap:10px;">
+        <iframe id="viewerIframe" class="pdf-iframe" src="about:blank" allow="autoplay"></iframe>
+        <div class="form-hint" style="margin:0;">
+          Jika pratinjau Google Drive tidak tampil karena kebijakan login browser/peramban, klik tombol <b>"Buka di Drive"</b> di kanan atas untuk melihat dokumen langsung.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Riwayat Revisi PDF -->
+  <div id="modalRevisionHistory" class="modal-backdrop">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3 class="modal-title" id="revModalTitle">Riwayat Revisi / Penggantian PDF</h3>
+        <button class="btn btn-icon" onclick="closeModal('modalRevisionHistory')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Versi</th>
+                <th>Nama File</th>
+                <th>Ukuran</th>
+                <th>Waktu Upload</th>
+                <th>Oleh</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="revHistoryTbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeModal('modalRevisionHistory')">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Alasan Pengecualian Resmi -->
+  <div id="modalException" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">Alasan Pengecualian Resmi (Audit Log)</h3>
+        <button class="btn btn-icon" onclick="closeModal('modalException')">&times;</button>
+      </div>
+      <form onsubmit="submitExceptionReason(event)">
+        <div class="modal-body">
+          <div class="alert alert-warning">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <div>Hanya gunakan jika dokumen memang <b>tidak berlaku/nihil</b> atau terdapat keputusan resmi pimpinan. Setiap pengecualian dicatat permanen dalam <b>Audit_Log</b>.</div>
+          </div>
+          <div id="excItemLabel" style="font-weight:700;margin-bottom:10px;font-size:13px;"></div>
+          <div class="form-group">
+            <label class="form-label">Alasan Pengecualian Resmi (minimal 10 karakter, kosongkan untuk mencabut)</label>
+            <textarea id="excAlasanInput" class="form-control" rows="4" placeholder="Contoh: Desa tidak menganggarkan Dana Cadangan pada APBDes TA 2026 berdasarkan hasil verifikasi SISKEUDES dan konfirmasi Sekdes."></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="closeModal('modalException')">Batal</button>
+          <button type="submit" class="btn btn-warning">Simpan &amp; Catat di Audit Log</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Peringatan Finalisasi Diblokir -->
+  <div id="modalBlockedFinal" class="modal-backdrop">
+    <div class="modal modal-lg">
+      <div class="modal-header" style="background:var(--danger-soft);">
+        <h3 class="modal-title" style="color:var(--danger);">Finalisasi "Untuk disetujui Camat" Diblokir!</h3>
+        <button class="btn btn-icon" onclick="closeModal('modalBlockedFinal')">&times;</button>
+      </div>
+      <div class="modal-body" id="blockedFinalBody"></div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeModal('modalBlockedFinal')">Mengerti, Lengkapi Dahulu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Atur / Reset Kode Akses Desa (Kecamatan) -->
+  <div id="modalResetDesaPin" class="modal-backdrop">
+    <div class="modal" style="max-width:460px;">
+      <div class="modal-header">
+        <h3 class="modal-title">Atur Kode Akses Login Desa</h3>
+        <button class="btn btn-icon" onclick="closeModal('modalResetDesaPin')">&times;</button>
+      </div>
+      <form onsubmit="submitResetDesaPin(event)">
+        <div class="modal-body">
+          <div id="resetPinDesaName" style="font-weight:700;margin-bottom:10px;font-size:14px;"></div>
+          <div class="form-group">
+            <label class="form-label">Kode Akses / PIN Baru (min. 6 karakter) *</label>
+            <input type="text" id="resetPinInput" class="form-control" minlength="6" required placeholder="Contoh: desa2026">
+            <div class="form-hint">Kode disimpan ter-hash (SHA-256) di database. Catat dan sampaikan ke Operator Desa.</div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="closeModal('modalResetDesaPin')">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan Kode Akses</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Kirim Pengajuan / Perbaikan ke Kecamatan (Desa) -->
+  <div id="modalSubmitDesa" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title" id="submitDesaTitle">Kirim Pengajuan ke Tim Evaluasi Kecamatan</h3>
+        <button class="btn btn-icon" onclick="closeModal('modalSubmitDesa')">&times;</button>
+      </div>
+      <form onsubmit="confirmSubmitEvaluasiByDesa(event)">
+        <div class="modal-body">
+          <div id="submitDesaSummary"></div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label class="form-label">Tanggal Sepakat BPD *</label>
+              <input type="date" id="subTglBpd" class="form-control" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Tanggal Penyampaian / Kirim *</label>
+              <input type="date" id="subTglKirim" class="form-control" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Catatan Pengajuan / Ringkasan Perbaikan Desa</label>
+            <textarea id="subCatatanDesa" class="form-control" rows="3" placeholder="Contoh: Seluruh revisi sesuai catatan Kecamatan telah diperbaiki dan PDF terbaru telah diunggah."></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="closeModal('modalSubmitDesa')">Periksa Lagi</button>
+          <button type="submit" class="btn btn-success" id="submitDesaConfirmBtn">Kirim ke Kecamatan Sekarang</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Kembalikan ke Desa untuk Perbaikan (Kecamatan) -->
+  <div id="modalReturnDesa" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header" style="background:var(--warning-soft);">
+        <h3 class="modal-title" style="color:var(--warning);">Kembalikan Evaluasi untuk Diperbaiki Desa</h3>
+        <button class="btn btn-icon" onclick="closeModal('modalReturnDesa')">&times;</button>
+      </div>
+      <form onsubmit="confirmReturnEvaluasiToDesa(event)">
+        <div class="modal-body">
+          <div class="alert alert-warning">
+            <div>Status akan berubah menjadi <b>"Perlu Perbaikan"</b> dan akses unggah/revisi PDF akan <b>dibuka kembali untuk Operator Desa</b>.</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Catatan / Instruksi Perbaikan untuk Desa *</label>
+            <textarea id="returnCatatanInput" class="form-control" rows="4" required placeholder="Contoh: Mohon perbaiki perhitungan batas maksimal 30% belanja pada butir 2.3.3 dan unggah ulang dokumen kelayakan usaha BUMDes (2.4.3)."></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="closeModal('modalReturnDesa')">Batal</button>
+          <button type="submit" class="btn btn-warning">Kembalikan ke Desa</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <?!= include('App'); ?>
+</body>
+</html>
