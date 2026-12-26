@@ -497,7 +497,9 @@ function getRpcHandler_(fnName) {
     changeKecamatanPin: changeKecamatanPin,
     createDesa: createDesa,
     updateDesa: updateDesa,
+    deleteDesa: deleteDesa,
     createEvaluasi: createEvaluasi,
+    deleteEvaluasi: deleteEvaluasi,
     submitEvaluasiByDesa: submitEvaluasiByDesa,
     returnEvaluasiToDesa: returnEvaluasiToDesa,
     getEvaluasiDetail: getEvaluasiDetail,
@@ -2082,6 +2084,176 @@ function updateDesa(payload, token) {
     if (!ok) throw new Error('Data desa tidak ditemukan.');
     writeAuditLog_(session.actor, 'UPDATE_DESA', '', `Pembaruan data desa ${payload.nama_desa} (${idDesa}).`, ss);
     return { ok: true, data: getBootstrapDataInternal_(session) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Helper hapus massal baris sheet secara cepat (1x read + 1x write) tanpa
+ * deleteRow() berulang yang lambat di Google Apps Script.
+ */
+function deleteRowsMatching_(sheetName, colName, valuesSet, existingSs) {
+  const ss = existingSs || getDb_();
+  const sheet = ss.getSheetByName(sheetName);
+  if (!sheet) return 0;
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastRow < 2 || lastCol < 1) return 0;
+
+  const allValues = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+  const headers = allValues[0].map(String);
+  const colIdx = headers.indexOf(colName);
+  if (colIdx === -1) return 0;
+
+  const kept = [];
+  let deleted = 0;
+  for (let i = 1; i < allValues.length; i++) {
+    const val = String(allValues[i][colIdx] || '');
+    if (valuesSet[val]) {
+      deleted++;
+    } else {
+      kept.push(allValues[i]);
+    }
+  }
+
+  if (deleted > 0) {
+    sheet.getRange(2, 1, lastRow - 1, lastCol).clearContent();
+    if (kept.length > 0) {
+      sheet.getRange(2, 1, kept.length, lastCol).setValues(kept);
+    }
+  }
+  return deleted;
+}
+
+function trashFolderSafe_(folderId) {
+  if (!folderId) return false;
+  const props = PropertiesService.getScriptProperties();
+  const protectedIds = [
+    props.getProperty(CONFIG.PROP_KEYS.ROOT_FOLDER_ID),
+    props.getProperty(CONFIG.PROP_KEYS.REGULASI_FOLDER_ID),
+    props.getProperty(CONFIG.PROP_KEYS.TEMP_FOLDER_ID)
+  ];
+  if (protectedIds.indexOf(String(folderId)) !== -1) return false;
+  try {
+    const f = DriveApp.getFolderById(folderId);
+    if (!f.isTrashed()) {
+      f.setTrashed(true);
+      return true;
+    }
+  } catch (e) { /* folder sudah hilang atau tidak ada akses */ }
+  return false;
+}
+
+/**
+ * Hapus 1 sesi evaluasi beserta seluruh checklist, lembar kerja & kesimpulan
+ * (KHUSUS Tim Evaluasi Kecamatan). Karena Desa membaca database yang sama,
+ * data langsung hilang juga pada portal Operator Desa.
+ */
+function deleteEvaluasi(idEvaluasi, token) {
+  const session = requireSession_(token, 'KECAMATAN');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const idEval = String(idEvaluasi || '').trim();
+    if (!idEval) throw new Error('ID Evaluasi tidak valid.');
+    const ss = getDb_();
+    const evalRow = findRowById_(SHEET_NAMES.EVALUASI, 'id_evaluasi', idEval, ss);
+    if (!evalRow) throw new Error('Data evaluasi tidak ditemukan atau sudah dihapus.');
+
+    const evalSet = {};
+    evalSet[idEval] = true;
+
+    const delEval = deleteRowsMatching_(SHEET_NAMES.EVALUASI, 'id_evaluasi', evalSet, ss);
+    const delChk = deleteRowsMatching_(SHEET_NAMES.DOKUMEN_CHECKLIST, 'id_evaluasi', evalSet, ss);
+    const delPen = deleteRowsMatching_(SHEET_NAMES.PENILAIAN_ITEM, 'id_evaluasi', evalSet, ss);
+    const delKes = deleteRowsMatching_(SHEET_NAMES.KESIMPULAN, 'id_evaluasi', evalSet, ss);
+
+    // Pindahkan folder Drive evaluasi ke Trash hanya bila tidak dipakai baris lain
+    let folderTrashed = false;
+    if (evalRow.folder_eval_id) {
+      const otherEvals = readAllRows_(SHEET_NAMES.EVALUASI, ss);
+      const otherDesas = readAllRows_(SHEET_NAMES.DESA, ss);
+      const stillUsed = otherEvals.some(e => e.folder_eval_id === evalRow.folder_eval_id) ||
+                        otherDesas.some(d => d.folder_id === evalRow.folder_eval_id);
+      if (!stillUsed) {
+        folderTrashed = trashFolderSafe_(evalRow.folder_eval_id);
+      }
+    }
+
+    writeAuditLog_(
+      session.actor,
+      'HAPUS_EVALUASI',
+      idEval,
+      `Menghapus evaluasi ${evalRow.nama_desa} (${evalRow.jenis} TA ${evalRow.tahun_anggaran}). Cascade: ${delChk} checklist, ${delPen} penilaian, ${delKes} kesimpulan.${folderTrashed ? ' Folder Drive dipindahkan ke Sampah.' : ''}`,
+      ss
+    );
+
+    return {
+      ok: true,
+      deleted_id: idEval,
+      deleted_label: `${evalRow.nama_desa} (${evalRow.jenis} TA ${evalRow.tahun_anggaran})`,
+      stats: { eval: delEval, checklist: delChk, penilaian: delPen, kesimpulan: delKes, folderTrashed: folderTrashed },
+      data: getBootstrapDataInternal_(session)
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Hapus Master Desa beserta SELURUH sesi evaluasi, checklist, lembar kerja,
+ * kesimpulan, dan folder Drive terkait (KHUSUS Tim Evaluasi Kecamatan).
+ */
+function deleteDesa(idDesa, token) {
+  const session = requireSession_(token, 'KECAMATAN');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const cleanId = String(idDesa || '').trim();
+    if (!cleanId) throw new Error('ID Desa tidak valid.');
+    const ss = getDb_();
+    const desaRow = findRowById_(SHEET_NAMES.DESA, 'id_desa', cleanId, ss);
+    if (!desaRow) throw new Error('Data desa tidak ditemukan atau sudah dihapus.');
+
+    const evalRows = readAllRows_(SHEET_NAMES.EVALUASI, ss).filter(e => e.id_desa === cleanId);
+    const evalSet = {};
+    const folderIdsToTrash = {};
+    if (desaRow.folder_id) folderIdsToTrash[desaRow.folder_id] = true;
+    evalRows.forEach(e => {
+      evalSet[e.id_evaluasi] = true;
+      if (e.folder_eval_id) folderIdsToTrash[e.folder_eval_id] = true;
+    });
+
+    const desaSet = {};
+    desaSet[cleanId] = true;
+
+    const delDesa = deleteRowsMatching_(SHEET_NAMES.DESA, 'id_desa', desaSet, ss);
+    const delEval = evalRows.length > 0 ? deleteRowsMatching_(SHEET_NAMES.EVALUASI, 'id_evaluasi', evalSet, ss) : 0;
+    const delChk = evalRows.length > 0 ? deleteRowsMatching_(SHEET_NAMES.DOKUMEN_CHECKLIST, 'id_evaluasi', evalSet, ss) : 0;
+    const delPen = evalRows.length > 0 ? deleteRowsMatching_(SHEET_NAMES.PENILAIAN_ITEM, 'id_evaluasi', evalSet, ss) : 0;
+    const delKes = evalRows.length > 0 ? deleteRowsMatching_(SHEET_NAMES.KESIMPULAN, 'id_evaluasi', evalSet, ss) : 0;
+
+    let trashedCount = 0;
+    Object.keys(folderIdsToTrash).forEach(fid => {
+      if (trashFolderSafe_(fid)) trashedCount++;
+    });
+
+    writeAuditLog_(
+      session.actor,
+      'HAPUS_DESA',
+      '',
+      `Menghapus desa ${desaRow.nama_desa} (${cleanId}) beserta ${delEval} evaluasi, ${delChk} checklist, ${delPen} penilaian, ${delKes} kesimpulan, dan ${trashedCount} folder Drive dipindahkan ke Sampah.`,
+      ss
+    );
+
+    return {
+      ok: true,
+      deleted_id: cleanId,
+      deleted_label: desaRow.nama_desa,
+      stats: { desa: delDesa, evaluasi: delEval, checklist: delChk, penilaian: delPen, kesimpulan: delKes, foldersTrashed: trashedCount },
+      data: getBootstrapDataInternal_(session)
+    };
   } finally {
     lock.releaseLock();
   }

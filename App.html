@@ -662,6 +662,9 @@ function buildActiveEvalBanner(ev, currentStep) {
   if (isKecamatan() && ev.status_evaluasi !== 'Disetujui Camat') {
     roleActions += '<button class="btn btn-sm" style="background:#f59e0b;color:#fff;" onclick="openReturnDesaModal()">Kembalikan ke Desa</button>';
   }
+  if (isKecamatan()) {
+    roleActions += '<button class="btn btn-sm" style="background:#dc2626;color:#fff;" onclick="confirmDeleteEvaluasi(\'' + jsArg(ev.id_evaluasi) + '\',\'' + jsArg(ev.nama_desa + ' — ' + ev.jenis + ' TA ' + ev.tahun_anggaran) + '\')">Hapus</button>';
+  }
 
   return (
     '<div class="eval-banner">' +
@@ -817,9 +820,10 @@ function renderDashboard() {
           '<td>' + (ev.folder_eval_url ? '<a class="btn btn-outline btn-xs" href="' + escAttr(ev.folder_eval_url) + '" target="_blank" rel="noopener">Buka Folder</a>' : '-') + '</td>' +
           '<td>' +
             '<div style="display:flex;gap:5px;flex-wrap:wrap;">' +
-              '<button class="btn btn-soft btn-xs" onclick="selectEvaluasi(\'' + escAttr(ev.id_evaluasi) + '\',\'tahap1\')">Tahap 1</button>' +
-              '<button class="btn btn-primary btn-xs" onclick="selectEvaluasi(\'' + escAttr(ev.id_evaluasi) + '\',\'tahap2\')">Evaluasi</button>' +
-              '<button class="btn btn-outline btn-xs" onclick="selectEvaluasi(\'' + escAttr(ev.id_evaluasi) + '\',\'laporan\')">Cetak</button>' +
+              '<button class="btn btn-soft btn-xs" onclick="selectEvaluasi(\'' + jsArg(ev.id_evaluasi) + '\',\'tahap1\')">Tahap 1</button>' +
+              '<button class="btn btn-primary btn-xs" onclick="selectEvaluasi(\'' + jsArg(ev.id_evaluasi) + '\',\'tahap2\')">Evaluasi</button>' +
+              '<button class="btn btn-outline btn-xs" onclick="selectEvaluasi(\'' + jsArg(ev.id_evaluasi) + '\',\'laporan\')">Cetak</button>' +
+              (isKecamatan() ? '<button class="btn btn-soft-danger btn-xs" onclick="confirmDeleteEvaluasi(\'' + jsArg(ev.id_evaluasi) + '\',\'' + jsArg(ev.nama_desa + ' — ' + ev.jenis + ' TA ' + ev.tahun_anggaran) + '\')">Hapus</button>' : '') +
             '</div>' +
           '</td>' +
         '</tr>'
@@ -888,7 +892,8 @@ function renderDesaView() {
           '<td>' + (d.folder_url ? '<a class="btn btn-soft btn-xs" href="' + escAttr(d.folder_url) + '" target="_blank" rel="noopener">Buka Folder Drive</a>' : '-') + '</td>' +
           '<td style="white-space:nowrap;">' +
             '<button class="btn btn-outline btn-xs" onclick="openResetDesaPinModal(\'' + jsArg(d.id_desa) + '\',\'' + jsArg(d.nama_desa) + '\')">Kode Akses</button> ' +
-            '<button class="btn btn-primary btn-xs" onclick="openModalBuatEvaluasi(\'' + jsArg(d.id_desa) + '\')">+ Evaluasi Baru</button>' +
+            '<button class="btn btn-primary btn-xs" onclick="openModalBuatEvaluasi(\'' + jsArg(d.id_desa) + '\')">+ Evaluasi Baru</button> ' +
+            (isKecamatan() ? '<button class="btn btn-soft-danger btn-xs" onclick="confirmDeleteDesa(\'' + jsArg(d.id_desa) + '\',\'' + jsArg(d.nama_desa) + '\')">Hapus Desa</button>' : '') +
           '</td>' +
         '</tr>';
       }).join('');
@@ -2447,6 +2452,89 @@ function openReturnDesaModal() {
   if (!STATE.activeDetail) return;
   document.getElementById('returnCatatanInput').value = STATE.activeDetail.evaluasi.catatan_umum || '';
   openModal('modalReturnDesa');
+}
+
+async function confirmDeleteEvaluasi(idEval, label) {
+  if (!isKecamatan()) return;
+  const ok = await customConfirm(
+    'Hapus Evaluasi Desa',
+    'Yakin ingin menghapus sesi evaluasi <b>' + esc(label) + '</b>?<br><br>' +
+    '&bull; Seluruh checklist dokumen, lembar kerja (1.1–2.4.7), dan kesimpulan akan <b>terhapus di Kecamatan maupun di portal Desa</b>.<br>' +
+    '&bull; Folder Google Drive evaluasi akan dipindahkan ke <b>Sampah (Trash)</b>.<br>' +
+    '&bull; Tindakan ini dicatat di <b>Log Audit</b>.',
+    'Ya, Hapus Evaluasi',
+    'Batal'
+  );
+  if (!ok) return;
+
+  setLoading(true, 'Menghapus sesi evaluasi desa...');
+  try {
+    const res = await callGas('deleteEvaluasi', idEval, STATE.token);
+    STATE.bootstrap = res.data;
+    if (STATE.activeEvalId === idEval) {
+      const remaining = STATE.bootstrap.evaluasi || [];
+      STATE.activeEvalId = remaining.length > 0 ? remaining[0].id_evaluasi : '';
+      STATE.activeDetail = null;
+      STATE.dirtyPenilaian = {};
+      if (STATE.activeEvalId) {
+        STATE.activeDetail = await callGas('getEvaluasiDetail', STATE.activeEvalId, STATE.token);
+      }
+    }
+    populateEvalSwitcher();
+    renderAllChromeBadges();
+    renderDashboard();
+    renderDesaView();
+    renderActiveEvalViews();
+    if (STATE.view !== 'dashboard' && !STATE.activeEvalId) {
+      navigate('dashboard');
+    }
+    showToast('success', 'Evaluasi Dihapus', res.deleted_label + ' berhasil dihapus dari Kecamatan dan Desa.');
+  } catch (err) {
+    showToast('error', 'Gagal Menghapus', err.message, 6000);
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function confirmDeleteDesa(idDesa, namaDesa) {
+  if (!isKecamatan()) return;
+  const evalCount = (STATE.bootstrap && STATE.bootstrap.evaluasi || []).filter(e => e.id_desa === idDesa).length;
+  const ok = await customConfirm(
+    'Hapus Desa & Seluruh Evaluasinya',
+    'Yakin ingin menghapus <b>' + esc(namaDesa) + '</b> beserta <b>' + evalCount + ' sesi evaluasi</b>?<br><br>' +
+    '&bull; Data desa, akun login desa, seluruh checklist, lembar kerja, dan kesimpulan akan <b>terhapus total</b> (Desa tidak dapat login lagi).<br>' +
+    '&bull; Folder Google Drive terkait dipindahkan ke <b>Sampah (Trash)</b>.<br>' +
+    '&bull; Tindakan ini dicatat di <b>Log Audit</b>.',
+    'Ya, Hapus Desa',
+    'Batal'
+  );
+  if (!ok) return;
+
+  setLoading(true, 'Menghapus desa dan seluruh evaluasinya...');
+  try {
+    const res = await callGas('deleteDesa', idDesa, STATE.token);
+    STATE.bootstrap = res.data;
+    const stillExists = (STATE.bootstrap.evaluasi || []).some(e => e.id_evaluasi === STATE.activeEvalId);
+    if (!stillExists) {
+      const remaining = STATE.bootstrap.evaluasi || [];
+      STATE.activeEvalId = remaining.length > 0 ? remaining[0].id_evaluasi : '';
+      STATE.activeDetail = null;
+      STATE.dirtyPenilaian = {};
+      if (STATE.activeEvalId) {
+        STATE.activeDetail = await callGas('getEvaluasiDetail', STATE.activeEvalId, STATE.token);
+      }
+    }
+    populateEvalSwitcher();
+    renderAllChromeBadges();
+    renderDashboard();
+    renderDesaView();
+    renderActiveEvalViews();
+    showToast('success', 'Desa Dihapus', res.deleted_label + ' beserta ' + res.stats.evaluasi + ' evaluasinya telah dihapus.');
+  } catch (err) {
+    showToast('error', 'Gagal Menghapus Desa', err.message, 6000);
+  } finally {
+    setLoading(false);
+  }
 }
 
 async function confirmReturnEvaluasiToDesa(e) {
