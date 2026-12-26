@@ -273,7 +273,7 @@ async function showLoginScreen(errorMsg) {
   sel.innerHTML = list.length === 0
     ? '<option value="">-- Belum ada desa terdaftar --</option>'
     : list.map(function (d) {
-        return '<option value="' + escAttr(d.id_desa) + '">' + esc(d.nama_desa) + ' (TA ' + esc(d.tahun_aktif) + ')</option>';
+        return '<option value="' + escAttr(d.id_desa) + '">' + esc(d.nama_desa) + '</option>';
       }).join('');
 
   document.getElementById('loginDefaultHint').style.display = info.kecamatan_pin_is_default ? 'flex' : 'none';
