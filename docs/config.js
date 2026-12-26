@@ -12,5 +12,5 @@
  * ============================================================================
  */
 window.APP_CONFIG = {
-  GAS_WEB_APP_URL: ''
+  GAS_WEB_APP_URL: 'https://script.google.com/macros/s/AKfycby6aOW-epK_uIp3djT6d7RV7MhcvKThDePD6IB9xw7Ky8g8kvvMtHRsFubhKZ5jaGq0dQ/exec'
 };
