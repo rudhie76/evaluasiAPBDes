@@ -65,9 +65,9 @@ window.APP_CONFIG = {
 
 ---
 
-## Langkah 4 — Login Pertama
-- **Tim Evaluasi Kecamatan:** Kode akses awal `admin2026` *(segera ganti di menu **Desa, Tim & Regulasi → Tim Evaluasi & Kop Surat**)*.
-- **Operator Desa** (*Desa Sesulu*, *Desa Bangun Mulya*, *Desa Api-Api*): Kode akses awal `123456` *(bisa diubah per desa oleh Kecamatan)*.
+## Langkah 4 — Login Pertama (Khusus Tim Evaluasi Kecamatan)
+- Aplikasi ini **khusus untuk Tim Evaluasi Kecamatan Waru** mengevaluasi RAPBDes (*Desa Sesulu*, *Desa Bangun Mulya*, *Desa Api-Api*).
+- Kode akses awal: **`admin2026`** *(segera ganti di menu **Desa, Tim & Regulasi → Tim Evaluasi & Kop Surat**)*.
 
 ## Catatan Pemecahan Masalah
 - **Muncul error "Respons server bukan JSON valid"**: Pastikan di Apps Script Anda sudah memakai **`Code.gs` terbaru** dan membuat **New version** saat deploy dengan akses **Anyone**.

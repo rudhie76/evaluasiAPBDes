@@ -26,7 +26,6 @@ const CONFIG = {
     KECAMATAN_PIN_DEFAULT: 'EVAL_KECAMATAN_PIN_IS_DEFAULT'
   },
   DEFAULT_KECAMATAN_PIN: 'admin2026',
-  DEFAULT_DESA_PIN: '123456',
   SESSION_TTL_SECONDS: 6 * 60 * 60, // 6 jam
   REPO_TIM_ID: 'REPO_TIM_KECAMATAN'
 };
@@ -46,16 +45,14 @@ const SHEET_NAMES = {
  */
 const SHEET_HEADERS = {
   Desa: [
-    'id_desa', 'nama_desa', 'folder_id', 'folder_url', 'tahun_aktif', 'status',
-    'kode_akses_hash', 'kode_akses_updated_at'
+    'id_desa', 'nama_desa', 'folder_id', 'folder_url', 'tahun_aktif', 'status'
   ],
   Evaluasi: [
     'id_evaluasi', 'id_desa', 'nama_desa', 'jenis', 'tahun_anggaran',
     'tanggal_terima_dokumen', 'tanggal_sepakat_bpd', 'batas_waktu_hari',
     'status_kelengkapan', 'status_evaluasi', 'ketua_tim', 'sekretaris_tim',
     'anggota_tim', 'tanggal_evaluasi', 'catatan_umum', 'folder_eval_id',
-    'folder_eval_url', 'tanggal_lengkap_dokumen',
-    'submitted_at', 'submitted_by', 'revision_count', 'returned_at', 'catatan_revisi_desa'
+    'folder_eval_url', 'tanggal_lengkap_dokumen'
   ],
   Dokumen_Checklist: [
     'id_eval_doc', 'id_evaluasi', 'kategori', 'kode_item', 'nama_dokumen',
@@ -493,15 +490,12 @@ function getRpcHandler_(fnName) {
     initializeSystem: initializeSystem,
     getBootstrapData: getBootstrapData,
     saveTeamSettings: saveTeamSettings,
-    resetDesaPin: resetDesaPin,
     changeKecamatanPin: changeKecamatanPin,
     createDesa: createDesa,
     updateDesa: updateDesa,
     deleteDesa: deleteDesa,
     createEvaluasi: createEvaluasi,
     deleteEvaluasi: deleteEvaluasi,
-    submitEvaluasiByDesa: submitEvaluasiByDesa,
-    returnEvaluasiToDesa: returnEvaluasiToDesa,
     getEvaluasiDetail: getEvaluasiDetail,
     updateEvaluasiMeta: updateEvaluasiMeta,
     saveChecklistItem: saveChecklistItem,
@@ -817,16 +811,6 @@ function ensureSystemInitialized_(options) {
     if (desaRows.length === 0 && opts.skipSeed !== true) {
       seedSampleData_(ss);
       seeded = true;
-    } else {
-      // Migrasi kompatibel: beri PIN default bila desa lama belum punya hash
-      desaRows.forEach(d => {
-        if (!d.kode_akses_hash) {
-          updateRowById_(SHEET_NAMES.DESA, 'id_desa', d.id_desa, {
-            kode_akses_hash: hashPin_(CONFIG.DEFAULT_DESA_PIN),
-            kode_akses_updated_at: formatDateTimeNow_()
-          }, ss);
-        }
-      });
     }
 
     if (!props.getProperty(CONFIG.PROP_KEYS.INITIALIZED_AT)) {
@@ -862,7 +846,7 @@ function initializeSystem(token) {
 }
 
 /* ============================================================================
- * AUTENTIKASI DUAL-ROLE (DESA vs TIM EVALUASI KECAMATAN) — ZERO EXTERNAL OAUTH
+ * AUTENTIKASI TIM EVALUASI KECAMATAN — ZERO EXTERNAL OAUTH
  * ============================================================================ */
 
 function hashPin_(pin) {
@@ -888,113 +872,59 @@ function getSessionByToken_(token) {
   }
 }
 
-function requireSession_(token, requiredRole) {
+function requireSession_(token) {
   const session = getSessionByToken_(token);
-  if (!session) {
-    throw new Error('AUTH_REQUIRED: Sesi login tidak valid atau telah berakhir. Silakan masuk kembali.');
-  }
-  if (requiredRole && session.role !== requiredRole) {
-    throw new Error('Akses ditolak! Fitur ini hanya tersedia untuk ' + (requiredRole === 'KECAMATAN' ? 'Tim Evaluasi Kecamatan.' : 'Operator Desa.'));
+  if (!session || session.role !== 'KECAMATAN') {
+    throw new Error('AUTH_REQUIRED: Sesi login Tim Evaluasi Kecamatan tidak valid atau telah berakhir. Silakan masuk kembali.');
   }
   return session;
 }
 
-function isDesaEditableStatus_(status) {
-  const s = String(status || '').trim();
-  return s === '' || s === 'Draft' || s === 'Draft Desa' || s === 'Perlu Perbaikan';
-}
-
 function getPublicLoginInfo() {
   ensureSystemInitialized_({ skipSeed: false });
-  const ss = getDb_();
   const props = PropertiesService.getScriptProperties();
   const team = getTeamSettings_();
-  const desaRows = readAllRows_(SHEET_NAMES.DESA, ss)
-    .filter(d => String(d.status || 'Aktif') !== 'Nonaktif')
-    .map(d => ({
-      id_desa: d.id_desa,
-      nama_desa: d.nama_desa,
-      tahun_aktif: d.tahun_aktif
-    }))
-    .sort((a, b) => String(a.nama_desa).localeCompare(String(b.nama_desa)));
-
   return {
     app_title: CONFIG.APP_TITLE,
     nama_kecamatan: team.nama_kecamatan,
     nama_kabupaten: team.nama_kabupaten,
-    desa_list: desaRows,
     kecamatan_pin_is_default: props.getProperty(CONFIG.PROP_KEYS.KECAMATAN_PIN_DEFAULT) === '1'
   };
 }
 
 function loginPortal(payload) {
   ensureSystemInitialized_({ skipSeed: false });
-  const role = String(payload && payload.role || '').toUpperCase();
   const pin = String(payload && payload.pin || '').trim();
   const operatorName = String(payload && payload.operator_name || '').trim();
 
-  if (!pin) throw new Error('PIN / Kode Akses wajib diisi.');
+  if (!pin) throw new Error('Kode Akses Tim Evaluasi Kecamatan wajib diisi.');
 
   const ss = getDb_();
   const props = PropertiesService.getScriptProperties();
-
-  if (role === 'KECAMATAN') {
-    const savedHash = props.getProperty(CONFIG.PROP_KEYS.KECAMATAN_PIN_HASH) || hashPin_(CONFIG.DEFAULT_KECAMATAN_PIN);
-    if (hashPin_(pin) !== savedHash) {
-      throw new Error('Kode Akses Kecamatan salah. Silakan periksa kembali.');
-    }
-    const actorLabel = operatorName ? `${operatorName} (Tim Kecamatan)` : 'Tim Evaluasi Kecamatan';
-    const session = {
-      role: 'KECAMATAN',
-      id_desa: '',
-      nama_desa: '',
-      actor: actorLabel,
-      login_at: formatDateTimeNow_()
-    };
-    const token = createSessionToken_(session);
-    writeAuditLog_(session.actor, 'LOGIN_KECAMATAN', '', `Login panel evaluator Kecamatan sebagai ${session.actor}.`, ss);
-    return {
-      ok: true,
-      token: token,
-      session: session,
-      data: getBootstrapDataInternal_(session)
-    };
+  const savedHash = props.getProperty(CONFIG.PROP_KEYS.KECAMATAN_PIN_HASH) || hashPin_(CONFIG.DEFAULT_KECAMATAN_PIN);
+  if (hashPin_(pin) !== savedHash) {
+    throw new Error('Kode Akses Tim Evaluasi Kecamatan salah. Silakan periksa kembali.');
   }
 
-  if (role === 'DESA') {
-    const idDesa = String(payload && payload.id_desa || '').trim();
-    if (!idDesa) throw new Error('Silakan pilih nama desa Anda terlebih dahulu.');
-    const desa = findRowById_(SHEET_NAMES.DESA, 'id_desa', idDesa, ss);
-    if (!desa) throw new Error('Data desa tidak ditemukan.');
-
-    const savedHash = desa.kode_akses_hash || hashPin_(CONFIG.DEFAULT_DESA_PIN);
-    if (hashPin_(pin) !== savedHash) {
-      throw new Error(`Kode Akses untuk ${desa.nama_desa} salah. Hubungi Tim Evaluasi Kecamatan jika lupa kode akses.`);
-    }
-    const actorLabel = operatorName ? `${operatorName} (${desa.nama_desa})` : `Operator ${desa.nama_desa}`;
-    const session = {
-      role: 'DESA',
-      id_desa: desa.id_desa,
-      nama_desa: desa.nama_desa,
-      actor: actorLabel,
-      login_at: formatDateTimeNow_()
-    };
-    const token = createSessionToken_(session);
-    writeAuditLog_(session.actor, 'LOGIN_DESA', '', `Login portal pengajuan desa oleh ${session.actor}.`, ss);
-    return {
-      ok: true,
-      token: token,
-      session: session,
-      data: getBootstrapDataInternal_(session)
-    };
-  }
-
-  throw new Error('Peran login tidak valid. Pilih Operator Desa atau Tim Evaluasi Kecamatan.');
+  const actorLabel = operatorName ? `${operatorName} (Tim Kecamatan)` : 'Tim Evaluasi Kecamatan';
+  const session = {
+    role: 'KECAMATAN',
+    actor: actorLabel,
+    login_at: formatDateTimeNow_()
+  };
+  const token = createSessionToken_(session);
+  writeAuditLog_(session.actor, 'LOGIN_KECAMATAN', '', `Login aplikasi evaluasi RAPBDes sebagai ${session.actor}.`, ss);
+  return {
+    ok: true,
+    token: token,
+    session: session,
+    data: getBootstrapDataInternal_(session)
+  };
 }
 
 function resumeSession(token) {
   const session = getSessionByToken_(token);
-  if (!session) return { ok: false };
+  if (!session || session.role !== 'KECAMATAN') return { ok: false };
   ensureSystemInitialized_({ skipSeed: false });
   return {
     ok: true,
@@ -1007,32 +937,11 @@ function logoutPortal(token) {
   if (token) {
     const session = getSessionByToken_(token);
     if (session) {
-      writeAuditLog_(session.actor, 'LOGOUT', '', `Logout dari peran ${session.role}.`);
+      writeAuditLog_(session.actor, 'LOGOUT', '', 'Logout dari aplikasi evaluasi RAPBDes Kecamatan.');
     }
     CacheService.getScriptCache().remove('EVAL_SESS_' + String(token).trim());
   }
   return { ok: true };
-}
-
-function resetDesaPin(idDesa, newPin, token) {
-  const session = requireSession_(token, 'KECAMATAN');
-  const pin = String(newPin || '').trim();
-  if (pin.length < 6) throw new Error('Kode akses desa minimal 6 karakter.');
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
-  try {
-    const ss = getDb_();
-    const desa = findRowById_(SHEET_NAMES.DESA, 'id_desa', idDesa, ss);
-    if (!desa) throw new Error('Desa tidak ditemukan.');
-    updateRowById_(SHEET_NAMES.DESA, 'id_desa', idDesa, {
-      kode_akses_hash: hashPin_(pin),
-      kode_akses_updated_at: formatDateTimeNow_()
-    }, ss);
-    writeAuditLog_(session.actor, 'RESET_PIN_DESA', '', `Mengatur ulang kode akses login untuk ${desa.nama_desa}.`, ss);
-    return { ok: true, nama_desa: desa.nama_desa, data: getBootstrapDataInternal_(session) };
-  } finally {
-    lock.releaseLock();
-  }
 }
 
 function changeKecamatanPin(oldPin, newPin, token) {
@@ -1535,7 +1444,7 @@ function seedSampleData_(ss) {
       id_desa: 'DESA_SESULU',
       nama_desa: 'Desa Sesulu',
       jenis: 'APBDes',
-      status_evaluasi: 'Draft Desa',
+      status_evaluasi: 'Draft',
       status_kelengkapan: 'Belum Lengkap',
       tanggal_sepakat_bpd: `${tahun}-11-10`,
       tanggal_terima_dokumen: `${tahun}-11-16`, // 6 hari (Terlambat 3 hari dari aturan 3 hari!)
@@ -1582,9 +1491,7 @@ function seedSampleData_(ss) {
       folder_id: bundle.folder_id,
       folder_url: bundle.folder_url,
       tahun_aktif: tahun,
-      status: 'Aktif',
-      kode_akses_hash: hashPin_(CONFIG.DEFAULT_DESA_PIN),
-      kode_akses_updated_at: formatDateTimeNow_()
+      status: 'Aktif'
     }, ss);
 
     appendRowObj_(SHEET_NAMES.EVALUASI, {
@@ -1605,12 +1512,7 @@ function seedSampleData_(ss) {
       catatan_umum: v.catatan_umum,
       folder_eval_id: bundle.folder_id,
       folder_eval_url: bundle.folder_url,
-      tanggal_lengkap_dokumen: v.tanggal_lengkap_dokumen,
-      submitted_at: v.mode === 'partial' ? '' : `${v.tanggal_terima_dokumen} 09:00:00`,
-      submitted_by: v.mode === 'partial' ? '' : `Operator ${v.nama_desa}`,
-      revision_count: v.mode === 'revision' ? 1 : 0,
-      returned_at: v.mode === 'revision' ? `${v.tanggal_evaluasi} 14:30:00` : '',
-      catatan_revisi_desa: ''
+      tanggal_lengkap_dokumen: v.tanggal_lengkap_dokumen
     }, ss);
 
     // Buat 1 PDF contoh di folder Alat_Verifikasi_PDF milik desa tersebut
@@ -1916,8 +1818,7 @@ function sanitizeDesaRow_(d) {
     folder_id: d.folder_id,
     folder_url: d.folder_url,
     tahun_aktif: d.tahun_aktif,
-    status: d.status,
-    kode_akses_updated_at: d.kode_akses_updated_at || ''
+    status: d.status
   };
 }
 
@@ -1927,19 +1828,12 @@ function getBootstrapDataInternal_(session) {
   const rootFolder = getOrCreateRootFolder_();
   const regFolder = getOrCreateRegulasiFolder_();
 
-  const isDesa = session && session.role === 'DESA';
-  const rawDesaRows = readAllRows_(SHEET_NAMES.DESA, ss);
-  const rawEvalRows = readAllRows_(SHEET_NAMES.EVALUASI, ss);
+  const desaRows = readAllRows_(SHEET_NAMES.DESA, ss).map(sanitizeDesaRow_);
+  const evalRows = readAllRows_(SHEET_NAMES.EVALUASI, ss);
   const allDocs = readAllRows_(SHEET_NAMES.DOKUMEN_CHECKLIST, ss);
   const allPen = readAllRows_(SHEET_NAMES.PENILAIAN_ITEM, ss);
   const allKesimpulan = readAllRows_(SHEET_NAMES.KESIMPULAN, ss);
   const allLogs = readAllRows_(SHEET_NAMES.AUDIT_LOG, ss);
-
-  // Scoping data ketat: Operator Desa hanya melihat data desanya sendiri!
-  const desaRows = (isDesa ? rawDesaRows.filter(d => d.id_desa === session.id_desa) : rawDesaRows).map(sanitizeDesaRow_);
-  const evalRows = isDesa ? rawEvalRows.filter(e => e.id_desa === session.id_desa) : rawEvalRows;
-  const allowedEvalIds = {};
-  evalRows.forEach(e => { allowedEvalIds[e.id_evaluasi] = true; });
 
   const enrichedEvals = evalRows.map(ev => {
     const docs = allDocs.filter(d => d.id_evaluasi === ev.id_evaluasi);
@@ -1958,19 +1852,14 @@ function getBootstrapDataInternal_(session) {
     .filter(d => d.id_evaluasi === CONFIG.REPO_TIM_ID)
     .map(d => Object.assign({}, d, { riwayat_revisi: parseJsonSafe_(d.riwayat_revisi_json, []) }));
 
-  const filteredLogs = isDesa
-    ? allLogs.filter(l => allowedEvalIds[l.id_evaluasi])
-    : allLogs;
-
   const summary = {
     total_desa: desaRows.length,
     total_evaluasi: enrichedEvals.length,
     lengkap_count: enrichedEvals.filter(e => e.stats.status_kelengkapan === 'Lengkap').length,
     belum_lengkap_count: enrichedEvals.filter(e => e.stats.status_kelengkapan !== 'Lengkap').length,
-    menunggu_evaluasi_count: enrichedEvals.filter(e => e.status_evaluasi === 'Menunggu Evaluasi' || e.status_evaluasi === 'Perbaikan Diajukan').length,
     disetujui_count: enrichedEvals.filter(e => e.status_evaluasi === 'Disetujui Camat').length,
     perlu_perbaikan_count: enrichedEvals.filter(e => e.status_evaluasi === 'Perlu Perbaikan').length,
-    draft_count: enrichedEvals.filter(e => e.status_evaluasi === 'Draft' || e.status_evaluasi === 'Draft Desa').length,
+    draft_count: enrichedEvals.filter(e => e.status_evaluasi !== 'Disetujui Camat' && e.status_evaluasi !== 'Perlu Perbaikan').length,
     terlambat_bpd_count: enrichedEvals.filter(e => e.schedule.terlambat_bpd).length,
     rata_persen_pdf: enrichedEvals.length > 0
       ? Math.round(enrichedEvals.reduce((acc, e) => acc + e.stats.persen_pdf, 0) / enrichedEvals.length)
@@ -1982,16 +1871,16 @@ function getBootstrapDataInternal_(session) {
   return {
     system: {
       app_title: CONFIG.APP_TITLE,
-      spreadsheet_id: isDesa ? '' : ss.getId(),
-      spreadsheet_url: isDesa ? '' : ss.getUrl(),
-      root_folder_id: isDesa ? '' : rootFolder.getId(),
-      root_folder_url: isDesa ? '' : rootFolder.getUrl(),
-      regulasi_folder_id: isDesa ? '' : regFolder.getId(),
+      spreadsheet_id: ss.getId(),
+      spreadsheet_url: ss.getUrl(),
+      root_folder_id: rootFolder.getId(),
+      root_folder_url: rootFolder.getUrl(),
+      regulasi_folder_id: regFolder.getId(),
       regulasi_folder_url: regFolder.getUrl(),
       max_pdf_bytes: CONFIG.MAX_PDF_BYTES,
       initialized_at: props.getProperty(CONFIG.PROP_KEYS.INITIALIZED_AT) || '',
       actor_default: session ? session.actor : getActorName_(),
-      kecamatan_pin_is_default: isDesa ? false : (props.getProperty(CONFIG.PROP_KEYS.KECAMATAN_PIN_DEFAULT) === '1')
+      kecamatan_pin_is_default: props.getProperty(CONFIG.PROP_KEYS.KECAMATAN_PIN_DEFAULT) === '1'
     },
     session: session || null,
     teamSettings: getTeamSettings_(),
@@ -1999,7 +1888,7 @@ function getBootstrapDataInternal_(session) {
     desa: desaRows,
     evaluasi: enrichedEvals,
     regulasiTim: regulasiTim,
-    recentLogs: filteredLogs.slice(-40).reverse()
+    recentLogs: allLogs.slice(-40).reverse()
   };
 }
 
@@ -2016,7 +1905,7 @@ function parseJsonSafe_(str, fallback) {
  * ============================================================================ */
 
 function createDesa(payload, token) {
-  const session = requireSession_(token, 'KECAMATAN');
+  const session = requireSession_(token);
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -2024,10 +1913,8 @@ function createDesa(payload, token) {
     const tahunAktif = String(payload.tahun_aktif || new Date().getFullYear()).trim();
     const jenisAwal = String(payload.jenis_awal || 'APBDes').trim();
     const buatEvaluasi = Boolean(payload.buat_evaluasi);
-    const kodeAkses = String(payload.kode_akses || CONFIG.DEFAULT_DESA_PIN).trim();
 
     if (!namaDesa) throw new Error('Nama desa wajib diisi.');
-    if (kodeAkses.length < 6) throw new Error('Kode akses login desa minimal 6 karakter.');
     const ss = getDb_();
     const existing = readAllRows_(SHEET_NAMES.DESA, ss);
     const dup = existing.find(d => String(d.nama_desa).toLowerCase() === namaDesa.toLowerCase());
@@ -2042,9 +1929,7 @@ function createDesa(payload, token) {
       folder_id: bundle.folder_id,
       folder_url: bundle.folder_url,
       tahun_aktif: tahunAktif,
-      status: String(payload.status || 'Aktif'),
-      kode_akses_hash: hashPin_(kodeAkses),
-      kode_akses_updated_at: formatDateTimeNow_()
+      status: String(payload.status || 'Aktif')
     };
     appendRowObj_(SHEET_NAMES.DESA, desaObj, ss);
     writeAuditLog_(session.actor, 'TAMBAH_DESA', '', `Menambahkan ${namaDesa} & auto-create folder Drive ${bundle.folderName}.`, ss);
@@ -2058,7 +1943,7 @@ function createDesa(payload, token) {
         tanggal_sepakat_bpd: payload.tanggal_sepakat_bpd || '',
         tanggal_terima_dokumen: payload.tanggal_terima_dokumen || formatDateValue_(new Date()),
         catatan_umum: payload.catatan_umum || '',
-        status_evaluasi: 'Draft Desa'
+        status_evaluasi: 'Draft'
       }, session.actor, ss, bundle);
     }
 
@@ -2280,7 +2165,7 @@ function createEvaluasiInternal_(payload, actor, ss, existingBundle) {
     tanggal_sepakat_bpd: payload.tanggal_sepakat_bpd || '',
     batas_waktu_hari: CONFIG.DEFAULT_EVAL_WORKING_DAYS,
     status_kelengkapan: 'Belum Lengkap',
-    status_evaluasi: payload.status_evaluasi || 'Draft Desa',
+    status_evaluasi: payload.status_evaluasi || 'Draft',
     ketua_tim: payload.ketua_tim || team.ketua_tim,
     sekretaris_tim: payload.sekretaris_tim || team.sekretaris_tim,
     anggota_tim: payload.anggota_tim || team.anggota_tim,
@@ -2288,12 +2173,7 @@ function createEvaluasiInternal_(payload, actor, ss, existingBundle) {
     catatan_umum: payload.catatan_umum || '',
     folder_eval_id: bundle.folder_id,
     folder_eval_url: bundle.folder_url,
-    tanggal_lengkap_dokumen: '',
-    submitted_at: '',
-    submitted_by: '',
-    revision_count: 0,
-    returned_at: '',
-    catatan_revisi_desa: ''
+    tanggal_lengkap_dokumen: ''
   };
   appendRowObj_(SHEET_NAMES.EVALUASI, evalObj, ss);
   createChecklistRowsForEval_(idEval, ss, null);
@@ -2321,119 +2201,11 @@ function createEvaluasi(payload, token) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const safePayload = Object.assign({}, payload);
-    if (session.role === 'DESA') {
-      safePayload.id_desa = session.id_desa; // Desa hanya boleh membuat usulan untuk desanya sendiri
-      safePayload.status_evaluasi = 'Draft Desa';
-    }
     const ss = getDb_();
-    const evalObj = createEvaluasiInternal_(safePayload, session.actor, ss, null);
+    const evalObj = createEvaluasiInternal_(Object.assign({}, payload, { status_evaluasi: 'Draft' }), session.actor, ss, null);
     return {
       ok: true,
       evaluasi: evalObj,
-      data: getBootstrapDataInternal_(session)
-    };
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-function submitEvaluasiByDesa(idEvaluasi, payload, token) {
-  const session = requireSession_(token);
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const ss = getDb_();
-    const evalRow = findRowById_(SHEET_NAMES.EVALUASI, 'id_evaluasi', idEvaluasi, ss);
-    if (!evalRow) throw new Error('Data evaluasi tidak ditemukan.');
-    if (session.role === 'DESA' && evalRow.id_desa !== session.id_desa) {
-      throw new Error('Akses ditolak! Anda tidak berhak mengirim pengajuan desa lain.');
-    }
-    if (!isDesaEditableStatus_(evalRow.status_evaluasi)) {
-      throw new Error(`Pengajuan tidak dapat dikirim ulang pada status "${evalRow.status_evaluasi}".`);
-    }
-
-    const tglBpd = String((payload && payload.tanggal_sepakat_bpd) || evalRow.tanggal_sepakat_bpd || '').trim();
-    if (!tglBpd) {
-      throw new Error('Tanggal Sepakat BPD wajib diisi sebelum mengirim pengajuan ke Kecamatan.');
-    }
-    const today = formatDateValue_(new Date());
-    const tglKirim = String((payload && payload.tanggal_terima_dokumen) || evalRow.tanggal_terima_dokumen || today).trim();
-    const catatanDesa = String((payload && payload.catatan_revisi_desa) || '').trim();
-
-    const isResubmit = evalRow.status_evaluasi === 'Perlu Perbaikan';
-    const nextStatus = isResubmit ? 'Perbaikan Diajukan' : 'Menunggu Evaluasi';
-    const nextRevCount = Number(evalRow.revision_count || 0) + (isResubmit ? 1 : 0);
-
-    const docs = readAllRows_(SHEET_NAMES.DOKUMEN_CHECKLIST, ss).filter(d => d.id_evaluasi === idEvaluasi);
-    const pens = readAllRows_(SHEET_NAMES.PENILAIAN_ITEM, ss).filter(p => p.id_evaluasi === idEvaluasi);
-    const stats = computeCompletenessStats_(docs, pens, evalRow.jenis);
-
-    updateRowById_(SHEET_NAMES.EVALUASI, 'id_evaluasi', idEvaluasi, {
-      status_evaluasi: nextStatus,
-      status_kelengkapan: stats.status_kelengkapan,
-      tanggal_sepakat_bpd: tglBpd,
-      tanggal_terima_dokumen: tglKirim,
-      submitted_at: formatDateTimeNow_(),
-      submitted_by: session.actor,
-      revision_count: nextRevCount,
-      catatan_revisi_desa: catatanDesa
-    }, ss);
-
-    writeAuditLog_(
-      session.actor,
-      isResubmit ? 'KIRIM_PERBAIKAN_DESA' : 'KIRIM_PENGAJUAN_DESA',
-      idEvaluasi,
-      `${evalRow.nama_desa} mengirim ${isResubmit ? 'perbaikan (revisi #' + nextRevCount + ')' : 'pengajuan awal'} ke Kecamatan. Kelengkapan PDF: ${stats.persen_pdf}% (${stats.status_kelengkapan}).${catatanDesa ? ' Catatan: ' + catatanDesa : ''}`,
-      ss
-    );
-
-    return {
-      ok: true,
-      detail: getEvaluasiDetailInternal_(idEvaluasi, session),
-      data: getBootstrapDataInternal_(session)
-    };
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-function returnEvaluasiToDesa(idEvaluasi, catatanPerbaikan, token) {
-  const session = requireSession_(token, 'KECAMATAN');
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const ss = getDb_();
-    const evalRow = findRowById_(SHEET_NAMES.EVALUASI, 'id_evaluasi', idEvaluasi, ss);
-    if (!evalRow) throw new Error('Data evaluasi tidak ditemukan.');
-    if (evalRow.status_evaluasi === 'Disetujui Camat') {
-      throw new Error('Evaluasi yang sudah disetujui Camat tidak dapat dikembalikan.');
-    }
-
-    const catatan = String(catatanPerbaikan || '').trim();
-    if (catatan.length < 5) {
-      throw new Error('Tuliskan catatan perbaikan singkat (minimal 5 karakter) agar desa mengetahui hal yang harus diperbaiki.');
-    }
-
-    updateRowById_(SHEET_NAMES.EVALUASI, 'id_evaluasi', idEvaluasi, {
-      status_evaluasi: 'Perlu Perbaikan',
-      returned_at: formatDateTimeNow_(),
-      catatan_umum: catatan
-    }, ss);
-
-    const existingKes = findRowById_(SHEET_NAMES.KESIMPULAN, 'id_evaluasi', idEvaluasi, ss);
-    if (existingKes) {
-      updateRowById_(SHEET_NAMES.KESIMPULAN, 'id_evaluasi', idEvaluasi, {
-        hasil_evaluasi: 'Untuk Diperbaiki Desa'
-      }, ss);
-    }
-
-    writeAuditLog_(session.actor, 'KEMBALIKAN_KE_DESA', idEvaluasi,
-      `Evaluasi dikembalikan ke ${evalRow.nama_desa} untuk perbaikan. Catatan: ${catatan}`, ss);
-
-    return {
-      ok: true,
-      detail: getEvaluasiDetailInternal_(idEvaluasi, session),
       data: getBootstrapDataInternal_(session)
     };
   } finally {
@@ -2446,13 +2218,10 @@ function getEvaluasiDetail(idEvaluasi, token) {
   return getEvaluasiDetailInternal_(idEvaluasi, session);
 }
 
-function getEvaluasiDetailInternal_(idEvaluasi, session) {
+function getEvaluasiDetailInternal_(idEvaluasi) {
   const ss = getDb_();
   const evalRow = findRowById_(SHEET_NAMES.EVALUASI, 'id_evaluasi', idEvaluasi, ss);
   if (!evalRow) throw new Error('Data evaluasi tidak ditemukan.');
-  if (session && session.role === 'DESA' && evalRow.id_desa !== session.id_desa) {
-    throw new Error('Akses ditolak! Anda hanya dapat membuka data evaluasi desa sendiri.');
-  }
 
   const desa = sanitizeDesaRow_(findRowById_(SHEET_NAMES.DESA, 'id_desa', evalRow.id_desa, ss));
   const checklist = readAllRows_(SHEET_NAMES.DOKUMEN_CHECKLIST, ss)
@@ -2489,8 +2258,7 @@ function getEvaluasiDetailInternal_(idEvaluasi, session) {
   return {
     evaluasi: Object.assign({}, evalRow, {
       stats: stats,
-      schedule: schedule,
-      desa_can_edit: isDesaEditableStatus_(evalRow.status_evaluasi)
+      schedule: schedule
     }),
     desa: desa,
     checklist: checklist,
@@ -2511,17 +2279,7 @@ function updateEvaluasiMeta(payload, token) {
     const existing = findRowById_(SHEET_NAMES.EVALUASI, 'id_evaluasi', idEval, ss);
     if (!existing) throw new Error('Evaluasi tidak ditemukan.');
 
-    const isDesa = session.role === 'DESA';
-    if (isDesa) {
-      if (existing.id_desa !== session.id_desa) {
-        throw new Error('Akses ditolak! Anda tidak berhak mengubah evaluasi desa lain.');
-      }
-      if (!isDesaEditableStatus_(existing.status_evaluasi)) {
-        throw new Error(`Dokumen terkunci pada status "${existing.status_evaluasi}". Tunggu hasil evaluasi Kecamatan atau pengembalian perbaikan.`);
-      }
-    }
-
-    if (!isDesa && payload.status_evaluasi === 'Disetujui Camat') {
+    if (payload.status_evaluasi === 'Disetujui Camat') {
       const docs = readAllRows_(SHEET_NAMES.DOKUMEN_CHECKLIST, ss).filter(d => d.id_evaluasi === idEval);
       const pens = readAllRows_(SHEET_NAMES.PENILAIAN_ITEM, ss).filter(p => p.id_evaluasi === idEval);
       const stats = computeCompletenessStats_(docs, pens, existing.jenis);
@@ -2537,12 +2295,12 @@ function updateEvaluasiMeta(payload, token) {
       tahun_anggaran: payload.tahun_anggaran !== undefined ? String(payload.tahun_anggaran) : existing.tahun_anggaran,
       tanggal_terima_dokumen: payload.tanggal_terima_dokumen !== undefined ? String(payload.tanggal_terima_dokumen) : existing.tanggal_terima_dokumen,
       tanggal_sepakat_bpd: payload.tanggal_sepakat_bpd !== undefined ? String(payload.tanggal_sepakat_bpd) : existing.tanggal_sepakat_bpd,
-      tanggal_evaluasi: (!isDesa && payload.tanggal_evaluasi !== undefined) ? String(payload.tanggal_evaluasi) : existing.tanggal_evaluasi,
-      ketua_tim: (!isDesa && payload.ketua_tim !== undefined) ? String(payload.ketua_tim) : existing.ketua_tim,
-      sekretaris_tim: (!isDesa && payload.sekretaris_tim !== undefined) ? String(payload.sekretaris_tim) : existing.sekretaris_tim,
-      anggota_tim: (!isDesa && payload.anggota_tim !== undefined) ? String(payload.anggota_tim) : existing.anggota_tim,
+      tanggal_evaluasi: payload.tanggal_evaluasi !== undefined ? String(payload.tanggal_evaluasi) : existing.tanggal_evaluasi,
+      ketua_tim: payload.ketua_tim !== undefined ? String(payload.ketua_tim) : existing.ketua_tim,
+      sekretaris_tim: payload.sekretaris_tim !== undefined ? String(payload.sekretaris_tim) : existing.sekretaris_tim,
+      anggota_tim: payload.anggota_tim !== undefined ? String(payload.anggota_tim) : existing.anggota_tim,
       catatan_umum: payload.catatan_umum !== undefined ? String(payload.catatan_umum) : existing.catatan_umum,
-      status_evaluasi: (!isDesa && payload.status_evaluasi !== undefined) ? String(payload.status_evaluasi) : existing.status_evaluasi
+      status_evaluasi: payload.status_evaluasi !== undefined ? String(payload.status_evaluasi) : existing.status_evaluasi
     };
 
     updateRowById_(SHEET_NAMES.EVALUASI, 'id_evaluasi', idEval, patch, ss);
@@ -2564,19 +2322,6 @@ function saveChecklistItem(payload, token) {
     const ss = getDb_();
     const row = findRowById_(SHEET_NAMES.DOKUMEN_CHECKLIST, 'id_eval_doc', idDoc, ss);
     if (!row) throw new Error('Item checklist tidak ditemukan.');
-
-    if (session.role === 'DESA') {
-      if (row.id_evaluasi === CONFIG.REPO_TIM_ID || row.kategori === 'Penunjang_Tim') {
-        throw new Error('Akses ditolak! Repositori regulasi hanya dikelola oleh Tim Evaluasi Kecamatan.');
-      }
-      const ev = findRowById_(SHEET_NAMES.EVALUASI, 'id_evaluasi', row.id_evaluasi, ss);
-      if (!ev || ev.id_desa !== session.id_desa) {
-        throw new Error('Akses ditolak! Dokumen bukan milik desa Anda.');
-      }
-      if (!isDesaEditableStatus_(ev.status_evaluasi)) {
-        throw new Error(`Dokumen terkunci pada status "${ev.status_evaluasi}".`);
-      }
-    }
 
     updateRowById_(SHEET_NAMES.DOKUMEN_CHECKLIST, 'id_eval_doc', idDoc, {
       nomor_dokumen: String(payload.nomor_dokumen || '').trim(),
@@ -2611,34 +2356,17 @@ function savePenilaianItem(payload, token) {
     const row = findRowById_(SHEET_NAMES.PENILAIAN_ITEM, 'id_penilaian', idPen, ss);
     if (!row) throw new Error('Butir penilaian tidak ditemukan.');
 
-    const ev = findRowById_(SHEET_NAMES.EVALUASI, 'id_evaluasi', row.id_evaluasi, ss);
-    const isDesa = session.role === 'DESA';
-    if (isDesa) {
-      if (!ev || ev.id_desa !== session.id_desa) {
-        throw new Error('Akses ditolak! Butir ini bukan milik desa Anda.');
-      }
-      if (!isDesaEditableStatus_(ev.status_evaluasi)) {
-        throw new Error(`Dokumen terkunci pada status "${ev.status_evaluasi}".`);
-      }
+    const kes = String(payload.kesesuaian || '').trim();
+    if (kes && kes !== 'Ya' && kes !== 'Tidak') {
+      throw new Error('Nilai kesesuaian hanya boleh "Ya", "Tidak", atau kosong.');
     }
-
-    const patch = {
+    updateRowById_(SHEET_NAMES.PENILAIAN_ITEM, 'id_penilaian', idPen, {
+      kesesuaian: kes,
       keterangan: String(payload.keterangan || '').trim()
-    };
-    if (!isDesa) {
-      const kes = String(payload.kesesuaian || '').trim();
-      if (kes && kes !== 'Ya' && kes !== 'Tidak') {
-        throw new Error('Nilai kesesuaian hanya boleh "Ya", "Tidak", atau kosong.');
-      }
-      patch.kesesuaian = kes;
-    }
-
-    updateRowById_(SHEET_NAMES.PENILAIAN_ITEM, 'id_penilaian', idPen, patch, ss);
+    }, ss);
     recalcAndPersistEvalCompleteness_(row.id_evaluasi, ss);
-    writeAuditLog_(session.actor, isDesa ? 'UPDATE_KETERANGAN_DESA' : 'UPDATE_PENILAIAN', row.id_evaluasi,
-      isDesa
-        ? `Desa memperbarui keterangan bukti verifikasi ${row.kode}.`
-        : `Update penilaian ${row.kode}: ${patch.kesesuaian || 'Belum dipilih'}.`, ss);
+    writeAuditLog_(session.actor, 'UPDATE_PENILAIAN', row.id_evaluasi,
+      `Update penilaian ${row.kode}: ${kes || 'Belum dipilih'}.`, ss);
 
     return { ok: true, detail: getEvaluasiDetailInternal_(row.id_evaluasi, session) };
   } finally {
@@ -2654,15 +2382,6 @@ function savePenilaianBatch(idEvaluasi, items, token) {
     const ss = getDb_();
     const ev = findRowById_(SHEET_NAMES.EVALUASI, 'id_evaluasi', idEvaluasi, ss);
     if (!ev) throw new Error('Data evaluasi tidak ditemukan.');
-    const isDesa = session.role === 'DESA';
-    if (isDesa) {
-      if (ev.id_desa !== session.id_desa) {
-        throw new Error('Akses ditolak! Evaluasi ini bukan milik desa Anda.');
-      }
-      if (!isDesaEditableStatus_(ev.status_evaluasi)) {
-        throw new Error(`Lembar kerja terkunci untuk desa pada status "${ev.status_evaluasi}".`);
-      }
-    }
 
     const sheet = ss.getSheetByName(SHEET_NAMES.PENILAIAN_ITEM);
     const lastRow = sheet.getLastRow();
@@ -2684,12 +2403,9 @@ function savePenilaianBatch(idEvaluasi, items, token) {
       if (String(data[i][evalIdx]) !== String(idEvaluasi)) continue;
       const id = String(data[i][idIdx]);
       if (map[id]) {
-        // PENTING: Hanya Kecamatan yang boleh mengubah nilai kesesuaian Ya/Tidak!
-        if (!isDesa) {
-          const kes = String(map[id].kesesuaian || '').trim();
-          if (kes === '' || kes === 'Ya' || kes === 'Tidak') {
-            data[i][kesIdx] = kes;
-          }
+        const kes = String(map[id].kesesuaian || '').trim();
+        if (kes === '' || kes === 'Ya' || kes === 'Tidak') {
+          data[i][kesIdx] = kes;
         }
         if (map[id].keterangan !== undefined) {
           data[i][ketIdx] = String(map[id].keterangan || '').trim();
@@ -2701,10 +2417,8 @@ function savePenilaianBatch(idEvaluasi, items, token) {
       sheet.getRange(2, 1, data.length, lastCol).setValues(data);
     }
     recalcAndPersistEvalCompleteness_(idEvaluasi, ss);
-    writeAuditLog_(session.actor, isDesa ? 'SIMPAN_KETERANGAN_DESA' : 'SIMPAN_BATCH_PENILAIAN', idEvaluasi,
-      isDesa
-        ? `Desa menyimpan ${changed} catatan/keterangan bukti verifikasi.`
-        : `Tim Kecamatan menyimpan ${changed} butir penilaian Lembar Kerja.`, ss);
+    writeAuditLog_(session.actor, 'SIMPAN_BATCH_PENILAIAN', idEvaluasi,
+      `Tim Evaluasi menyimpan ${changed} butir penilaian Lembar Kerja.`, ss);
 
     return { ok: true, detail: getEvaluasiDetailInternal_(idEvaluasi, session) };
   } finally {
@@ -2770,9 +2484,6 @@ function syncRegulasiToEvaluasi(idEvaluasi, token) {
     const ss = getDb_();
     const ev = findRowById_(SHEET_NAMES.EVALUASI, 'id_evaluasi', idEvaluasi, ss);
     if (!ev) throw new Error('Evaluasi tidak ditemukan.');
-    if (session.role === 'DESA' && ev.id_desa !== session.id_desa) {
-      throw new Error('Akses ditolak!');
-    }
     const docs = readAllRows_(SHEET_NAMES.DOKUMEN_CHECKLIST, ss);
     const repo = docs.filter(d => d.id_evaluasi === CONFIG.REPO_TIM_ID);
     const evalDocs = docs.filter(d => d.id_evaluasi === idEvaluasi && d.kategori === 'Penunjang_Tim');
@@ -2945,7 +2656,7 @@ function validatePdfMetadata_(meta) {
   }
 }
 
-function assertPdfUploadPermission_(meta, session) {
+function assertPdfUploadPermission_(meta) {
   const ss = getDb_();
   const targetType = String(meta.target_type || '').trim();
   const targetId = String(meta.target_id || '').trim();
@@ -2953,38 +2664,12 @@ function assertPdfUploadPermission_(meta, session) {
   if (targetType === 'checklist') {
     const row = findRowById_(SHEET_NAMES.DOKUMEN_CHECKLIST, 'id_eval_doc', targetId, ss);
     if (!row) throw new Error('Item checklist tujuan tidak ditemukan.');
-    if (session.role === 'DESA') {
-      if (row.id_evaluasi === CONFIG.REPO_TIM_ID || row.kategori === 'Penunjang_Tim') {
-        throw new Error('Akses ditolak! Operator Desa tidak dapat mengunggah ke Repositori Regulasi Tim.');
-      }
-      const ev = findRowById_(SHEET_NAMES.EVALUASI, 'id_evaluasi', row.id_evaluasi, ss);
-      if (!ev || ev.id_desa !== session.id_desa) {
-        throw new Error('Akses ditolak! Anda hanya dapat mengunggah PDF untuk desa sendiri.');
-      }
-      if (!isDesaEditableStatus_(ev.status_evaluasi)) {
-        throw new Error(`Unggahan dikunci pada status "${ev.status_evaluasi}". Tunggu hasil evaluasi atau pengembalian perbaikan.`);
-      }
-    }
     return;
   }
 
   if (targetType === 'penilaian') {
     const row = findRowById_(SHEET_NAMES.PENILAIAN_ITEM, 'id_penilaian', targetId, ss);
     if (!row) throw new Error('Butir penilaian tujuan tidak ditemukan.');
-    if (session.role === 'DESA') {
-      const tpl = getPenilaianTemplate_(row.kode);
-      const sumber = row.sumber_input || (tpl && tpl.sumber_input) || 'Desa';
-      if (sumber === 'Tim Evaluasi') {
-        throw new Error(`Alat verifikasi butir ${row.kode} merupakan regulasi Kabupaten yang disiapkan Tim Evaluasi Kecamatan.`);
-      }
-      const ev = findRowById_(SHEET_NAMES.EVALUASI, 'id_evaluasi', row.id_evaluasi, ss);
-      if (!ev || ev.id_desa !== session.id_desa) {
-        throw new Error('Akses ditolak! Anda hanya dapat mengunggah PDF untuk desa sendiri.');
-      }
-      if (!isDesaEditableStatus_(ev.status_evaluasi)) {
-        throw new Error(`Unggahan dikunci pada status "${ev.status_evaluasi}".`);
-      }
-    }
     return;
   }
 
@@ -3311,16 +2996,9 @@ function archiveEvaluationResult(idEvaluasi, htmlSnapshot, labelSuffix, token) {
  * ============================================================================ */
 
 function getAuditLogs(limit, idEvaluasi, token) {
-  const session = requireSession_(token);
+  requireSession_(token);
   const ss = getDb_();
-  let rows = readAllRows_(SHEET_NAMES.AUDIT_LOG, ss);
-  if (session.role === 'DESA') {
-    const allowedIds = {};
-    readAllRows_(SHEET_NAMES.EVALUASI, ss)
-      .filter(e => e.id_desa === session.id_desa)
-      .forEach(e => { allowedIds[e.id_evaluasi] = true; });
-    rows = rows.filter(r => allowedIds[r.id_evaluasi]);
-  }
+  const rows = readAllRows_(SHEET_NAMES.AUDIT_LOG, ss);
   const filtered = idEvaluasi
     ? rows.filter(r => r.id_evaluasi === idEvaluasi)
     : rows;

@@ -12,10 +12,8 @@ const APP_CONST = {
 
 const STATE = {
   token: '',
-  session: null, // { role: 'DESA'|'KECAMATAN', id_desa, nama_desa, actor, login_at }
-  loginRole: 'DESA',
+  session: null, // { role: 'KECAMATAN', actor, login_at }
   loginInfo: null,
-  resetPinDesaId: '',
   view: 'dashboard',
   desaTab: 'daftar',
   tahap2Filter: 'all',
@@ -113,23 +111,9 @@ function todayIso() {
   return y + '-' + m + '-' + day;
 }
 
-function isDesa() {
-  return Boolean(STATE.session && STATE.session.role === 'DESA');
-}
-
-function isKecamatan() {
-  return Boolean(STATE.session && STATE.session.role === 'KECAMATAN');
-}
-
-function canEditEval(ev) {
-  if (!ev) return false;
-  if (isKecamatan()) return true;
-  if (isDesa()) {
-    const s = String(ev.status_evaluasi || '');
-    return s === '' || s === 'Draft' || s === 'Draft Desa' || s === 'Perlu Perbaikan';
-  }
-  return false;
-}
+function isDesa() { return false; }
+function isKecamatan() { return true; }
+function canEditEval() { return true; }
 
 function getActor() {
   if (STATE.session && STATE.session.actor) return STATE.session.actor;
@@ -265,55 +249,21 @@ async function showLoginScreen(errorMsg) {
 
   const info = await callGas('getPublicLoginInfo');
   STATE.loginInfo = info;
-  document.getElementById('loginKecName').textContent = info.nama_kecamatan || 'Kecamatan';
-  document.getElementById('loginKabName').textContent = 'Pemerintah ' + (info.nama_kabupaten || 'Kabupaten');
-
-  const sel = document.getElementById('loginIdDesa');
-  const list = info.desa_list || [];
-  sel.innerHTML = list.length === 0
-    ? '<option value="">-- Belum ada desa terdaftar --</option>'
-    : list.map(function (d) {
-        return '<option value="' + escAttr(d.id_desa) + '">' + esc(d.nama_desa) + '</option>';
-      }).join('');
-
+  document.getElementById('loginKecName').textContent = info.nama_kecamatan || 'Kecamatan Waru';
+  document.getElementById('loginKabName').textContent = 'Pemerintah ' + (info.nama_kabupaten || 'Kabupaten Penajam Paser Utara');
   document.getElementById('loginDefaultHint').style.display = info.kecamatan_pin_is_default ? 'flex' : 'none';
-  selectLoginRole(STATE.loginRole || 'DESA');
-}
-
-function selectLoginRole(role) {
-  STATE.loginRole = role;
-  document.getElementById('roleBtnDesa').classList.toggle('active', role === 'DESA');
-  document.getElementById('roleBtnKec').classList.toggle('active', role === 'KECAMATAN');
-  document.getElementById('loginDesaGroup').style.display = role === 'DESA' ? 'block' : 'none';
-  document.getElementById('loginOperatorLabel').textContent = role === 'DESA'
-    ? 'Nama Operator / Sekdes (opsional)'
-    : 'Nama Evaluator / Jabatan (opsional)';
-  document.getElementById('loginOperatorName').placeholder = role === 'DESA'
-    ? 'Contoh: Budi (Sekdes) — tercatat di Audit Log'
-    : 'Contoh: Kasi PMD / Camat — tercatat di Audit Log';
-  document.getElementById('loginPinLabel').textContent = role === 'DESA'
-    ? 'Kode Akses / PIN Desa *'
-    : 'Kode Akses / PIN Kecamatan *';
-  document.getElementById('loginSubmitBtn').textContent = role === 'DESA'
-    ? 'Masuk sebagai Operator Desa'
-    : 'Masuk sebagai Tim Evaluasi Kecamatan';
-  document.getElementById('loginErrorBox').style.display = 'none';
 }
 
 async function handleLoginSubmit(e) {
   e.preventDefault();
-  const role = STATE.loginRole;
-  const idDesa = document.getElementById('loginIdDesa').value;
   const pin = document.getElementById('loginPin').value.trim();
   const operatorName = document.getElementById('loginOperatorName').value.trim();
   const errBox = document.getElementById('loginErrorBox');
   errBox.style.display = 'none';
 
-  setLoading(true, role === 'DESA' ? 'Memverifikasi akses Operator Desa...' : 'Memverifikasi akses Tim Evaluasi Kecamatan...');
+  setLoading(true, 'Memverifikasi akses Tim Evaluasi Kecamatan...');
   try {
     const res = await callGas('loginPortal', {
-      role: role,
-      id_desa: idDesa,
       pin: pin,
       operator_name: operatorName
     });
@@ -356,40 +306,22 @@ async function clearSessionAndShowLogin(msg) {
 }
 
 function applyRoleChrome() {
-  const desaMode = isDesa();
-  document.querySelectorAll('.kec-only').forEach(function (el) {
-    el.style.display = desaMode ? 'none' : '';
-  });
-
-  document.getElementById('sidebarActorName').textContent = STATE.session ? STATE.session.actor : 'Pengguna';
-  document.getElementById('sidebarRoleLabel').textContent = desaMode
-    ? 'Mode Input Desa • PDF Wajib'
-    : 'Mode Evaluator Kecamatan';
+  document.getElementById('sidebarActorName').textContent = STATE.session ? STATE.session.actor : 'Tim Evaluasi Kecamatan';
+  document.getElementById('sidebarRoleLabel').textContent = 'Tim Evaluasi RAPBDes';
 
   const pill = document.getElementById('topbarRolePill');
-  pill.className = 'role-pill hide-sm ' + (desaMode ? 'role-desa' : 'role-kec');
-  pill.textContent = desaMode ? ('Desa: ' + STATE.session.nama_desa) : 'Tim Kecamatan';
+  pill.className = 'role-pill hide-sm role-kec';
+  pill.textContent = 'Tim Evaluasi Kecamatan';
 
-  document.getElementById('navLabelDesa').textContent = desaMode ? 'Pedoman Regulasi' : 'Desa, Tim & Regulasi';
-  document.getElementById('navLabelTahap1').textContent = desaMode ? 'Tahap 1: Input Dokumen' : 'Tahap 1: Kelengkapan';
-  document.getElementById('navLabelTahap2').textContent = desaMode ? 'Tahap 2: Bukti PDF' : 'Tahap 2: Lembar Kerja';
-  document.getElementById('topbarPrimaryLabel').textContent = desaMode ? 'Usulan Baru' : 'Desa / Evaluasi';
-
-  document.getElementById('navBtnAudit').style.display = desaMode ? 'none' : 'flex';
-  document.getElementById('navGroupAudit').style.display = desaMode ? 'none' : 'block';
-
-  // Atur tab visible di view Desa/Tim/Regulasi
-  const tabDaftar = document.querySelector('[data-desatab="daftar"]');
-  const tabTim = document.querySelector('[data-desatab="tim"]');
-  if (tabDaftar) tabDaftar.style.display = desaMode ? 'none' : 'inline-flex';
-  if (tabTim) tabTim.style.display = desaMode ? 'none' : 'inline-flex';
-  if (desaMode) switchDesaTab('regulasi');
-  else switchDesaTab(STATE.desaTab || 'daftar');
+  document.getElementById('navLabelDesa').textContent = 'Desa, Tim & Regulasi';
+  document.getElementById('navLabelTahap1').textContent = 'Tahap 1: Kelengkapan';
+  document.getElementById('navLabelTahap2').textContent = 'Tahap 2: Lembar Kerja';
+  document.getElementById('topbarPrimaryLabel').textContent = 'Desa / Evaluasi';
+  switchDesaTab(STATE.desaTab || 'daftar');
 }
 
 function handleTopbarPrimaryAction() {
-  if (isDesa()) openModalBuatEvaluasi(STATE.session.id_desa);
-  else openModalTambahDesa();
+  openModalTambahDesa();
 }
 
 async function enterAppShell() {
@@ -540,13 +472,13 @@ function navigate(view, subTab) {
     btn.classList.toggle('active', btn.getAttribute('data-view') === view);
   });
 
-  const desaMode = isDesa();
+  if (isDesa()) return;
   const titles = {
-    dashboard: [desaMode ? ('Portal Pengajuan — ' + STATE.session.nama_desa) : 'Dashboard Evaluasi APBDes', desaMode ? 'Status pengajuan, catatan perbaikan & kelengkapan dokumen PDF desa Anda' : 'Ringkasan antrean evaluasi, kelengkapan PDF & peringatan 3 hari BPD'],
-    desa: [desaMode ? 'Pedoman Regulasi (Read-Only)' : 'Manajemen Desa, Tim & Regulasi', desaMode ? 'Unduh/pratinjau Perbup & Perda acuan dari Tim Evaluasi Kecamatan' : 'Auto-create folder Drive, kode akses desa, Tim Evaluasi & repositori Perbup/Perda'],
-    tahap1: [desaMode ? 'Tahap 1 — Input Dokumen & PDF Desa' : 'Tahap 1 — Verifikasi Kelengkapan & Legalitas', desaMode ? 'Unggah PDF Dokumen Utama & Penunjang Desa sebelum dikirim ke Kecamatan' : 'Checklist wajib PDF, aturan 3 hari BPD & narasi Langkah 1–4'],
-    tahap2: [desaMode ? 'Tahap 2 — Unggah Bukti PDF (1.1–2.4.7)' : 'Tahap 2 — Lembar Kerja Evaluasi APBDes', desaMode ? 'Unggah PDF alat verifikasi & tanggapan desa (penilaian Ya/Tidak oleh Kecamatan)' : 'Penilaian butir 1.1–1.3 & 2.1.1–2.4.7 wajib alat verifikasi PDF'],
-    laporan: ['Cetak & Ekspor Lembar Hasil Evaluasi', desaMode ? 'Cetak/ekspor laporan evaluasi desa Anda' : 'Laporan print-ready, ekspor DOCX & arsip ke Drive Hasil_Evaluasi'],
+    dashboard: ['Dashboard Evaluasi RAPBDes', 'Ringkasan antrean evaluasi, kelengkapan PDF & peringatan 3 hari BPD'],
+    desa: ['Manajemen Desa, Tim & Regulasi', 'Auto-create folder Drive, susunan Tim Evaluasi & repositori Perbup/Perda'],
+    tahap1: ['Tahap 1 — Verifikasi Kelengkapan & Legalitas', 'Checklist wajib PDF, aturan 3 hari BPD & narasi Langkah 1–5'],
+    tahap2: ['Tahap 2 — Lembar Kerja Evaluasi RAPBDes', 'Penilaian butir 1.1–1.3 & 2.1.1–2.4.7 wajib alat verifikasi PDF'],
+    laporan: ['Cetak & Ekspor Lembar Hasil Evaluasi', 'Format resmi Perbup, ekspor Word (.doc) & arsip ke Drive Hasil_Evaluasi'],
     audit: ['Log Audit Sistem', 'Jejak permanen unggahan PDF, revisi, pengecualian & pengesahan']
   };
   const t = titles[view] || titles.dashboard;
@@ -653,15 +585,6 @@ function buildActiveEvalBanner(ev, currentStep) {
   const editable = canEditEval(ev);
   let roleActions = '';
 
-  if (isDesa() && editable) {
-    const isRev = ev.status_evaluasi === 'Perlu Perbaikan';
-    roleActions += '<button class="btn btn-sm" style="background:#10b981;color:#fff;" onclick="openSubmitDesaModal()">' +
-      (isRev ? 'Kirim Ulang Perbaikan' : 'Kirim ke Kecamatan') +
-    '</button>';
-  }
-  if (isKecamatan() && ev.status_evaluasi !== 'Disetujui Camat') {
-    roleActions += '<button class="btn btn-sm" style="background:#f59e0b;color:#fff;" onclick="openReturnDesaModal()">Kembalikan ke Desa</button>';
-  }
   if (isKecamatan()) {
     roleActions += '<button class="btn btn-sm" style="background:#dc2626;color:#fff;" onclick="confirmDeleteEvaluasi(\'' + jsArg(ev.id_evaluasi) + '\',\'' + jsArg(ev.nama_desa + ' — ' + ev.jenis + ' TA ' + ev.tahun_anggaran) + '\')">Hapus</button>';
   }
@@ -697,34 +620,7 @@ function buildActiveEvalBanner(ev, currentStep) {
   );
 }
 
-function buildRoleStatusNotice(ev) {
-  const s = ev.status_evaluasi;
-  if (isDesa()) {
-    if (s === 'Perlu Perbaikan') {
-      return '<div class="alert alert-warning no-print">' +
-        '<div><strong>Dikembalikan oleh Tim Evaluasi Kecamatan (Perlu Perbaikan):</strong> ' +
-        esc(ev.catatan_umum || 'Silakan periksa catatan temuan pada Tahap 2 & revisi file PDF yang diminta.') +
-        '<br>Unggah revisi PDF (versi lama tetap tersimpan di riwayat), lalu klik tombol <b>"Kirim Ulang Perbaikan"</b>.</div></div>';
-    }
-    if (s === 'Menunggu Evaluasi' || s === 'Perbaikan Diajukan') {
-      return '<div class="alert alert-info no-print">' +
-        '<div><strong>Status: ' + esc(s) + '</strong> — Pengajuan telah dikirim pada <b>' + esc(ev.submitted_at || ev.tanggal_terima_dokumen || '-') + '</b>. ' +
-        'Input &amp; unggahan PDF sementara dikunci selama proses evaluasi Tim Kecamatan.</div></div>';
-    }
-    if (s === 'Disetujui Camat') {
-      return '<div class="alert alert-success no-print">' +
-        '<div><strong>Disetujui Camat!</strong> Evaluasi Rancangan Perdes telah selesai dan dikunci. Anda dapat mencetak atau mengunduh hasil pada menu <b>Cetak &amp; Hasil Evaluasi</b>.</div></div>';
-    }
-    return '<div class="alert alert-info no-print">' +
-      '<div><strong>Mode Input Operator Desa:</strong> Lengkapi seluruh PDF Dokumen Utama, Penunjang Desa (Tahap 1), dan Bukti Verifikasi (Tahap 2), lalu klik <b>"Kirim ke Kecamatan"</b>.</div></div>';
-  } else {
-    if (s === 'Menunggu Evaluasi' || s === 'Perbaikan Diajukan') {
-      return '<div class="alert alert-info no-print">' +
-        '<div><strong>' + (s === 'Perbaikan Diajukan' ? 'Perbaikan Baru Diajukan Desa!' : 'Pengajuan Baru Masuk dari Desa!') + '</strong> ' +
-        'Dikirim oleh <b>' + esc(ev.submitted_by || ev.nama_desa) + '</b> pada <b>' + esc(ev.submitted_at || '-') + '</b>.' +
-        (ev.catatan_revisi_desa ? ' Catatan desa: <i>"' + esc(ev.catatan_revisi_desa) + '"</i>' : '') + '</div></div>';
-    }
-  }
+function buildRoleStatusNotice() {
   return '';
 }
 
@@ -771,10 +667,9 @@ function renderDashboard() {
   }
 
   // KPI cards
-  const menunggu = s.menunggu_evaluasi_count || 0;
   document.getElementById('dashboardKpis').innerHTML =
     '<div class="kpi-card">' +
-      '<div><div class="kpi-label">' + (isDesa() ? 'Total Pengajuan Desa' : 'Jumlah Desa Terdaftar') + '</div><div class="kpi-value">' + (isDesa() ? s.total_evaluasi : s.total_desa) + '</div><div class="kpi-meta">' + s.total_evaluasi + ' sesi evaluasi</div></div>' +
+      '<div><div class="kpi-label">Jumlah Desa Terdaftar</div><div class="kpi-value">' + s.total_desa + '</div><div class="kpi-meta">' + s.total_evaluasi + ' evaluasi RAPBDes</div></div>' +
       '<div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/></svg></div>' +
     '</div>' +
     '<div class="kpi-card">' +
@@ -782,7 +677,7 @@ function renderDashboard() {
       '<div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></div>' +
     '</div>' +
     '<div class="kpi-card kpi-warning">' +
-      '<div><div class="kpi-label">Menunggu Evaluasi Kec.</div><div class="kpi-value">' + menunggu + '</div><div class="kpi-meta">' + s.draft_count + ' draft &bull; ' + s.perlu_perbaikan_count + ' perbaikan</div></div>' +
+      '<div><div class="kpi-label">Dalam Proses / Perbaikan</div><div class="kpi-value">' + (s.draft_count + s.perlu_perbaikan_count) + '</div><div class="kpi-meta">' + s.draft_count + ' draft &bull; ' + s.perlu_perbaikan_count + ' perbaikan</div></div>' +
       '<div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>' +
     '</div>' +
     '<div class="kpi-card kpi-success">' +
@@ -891,9 +786,8 @@ function renderDesaView() {
           '<td><span class="badge badge-success">' + esc(d.status || 'Aktif') + '</span></td>' +
           '<td>' + (d.folder_url ? '<a class="btn btn-soft btn-xs" href="' + escAttr(d.folder_url) + '" target="_blank" rel="noopener">Buka Folder Drive</a>' : '-') + '</td>' +
           '<td style="white-space:nowrap;">' +
-            '<button class="btn btn-outline btn-xs" onclick="openResetDesaPinModal(\'' + jsArg(d.id_desa) + '\',\'' + jsArg(d.nama_desa) + '\')">Kode Akses</button> ' +
             '<button class="btn btn-primary btn-xs" onclick="openModalBuatEvaluasi(\'' + jsArg(d.id_desa) + '\')">+ Evaluasi Baru</button> ' +
-            (isKecamatan() ? '<button class="btn btn-soft-danger btn-xs" onclick="confirmDeleteDesa(\'' + jsArg(d.id_desa) + '\',\'' + jsArg(d.nama_desa) + '\')">Hapus Desa</button>' : '') +
+            '<button class="btn btn-soft-danger btn-xs" onclick="confirmDeleteDesa(\'' + jsArg(d.id_desa) + '\',\'' + jsArg(d.nama_desa) + '\')">Hapus Desa</button>' +
           '</td>' +
         '</tr>';
       }).join('');
@@ -966,30 +860,6 @@ async function handleSaveTeamSettings(e) {
   }
 }
 
-function openResetDesaPinModal(idDesa, namaDesa) {
-  STATE.resetPinDesaId = idDesa;
-  document.getElementById('resetPinDesaName').textContent = 'Desa: ' + namaDesa;
-  document.getElementById('resetPinInput').value = '';
-  openModal('modalResetDesaPin');
-}
-
-async function submitResetDesaPin(e) {
-  e.preventDefault();
-  const pin = document.getElementById('resetPinInput').value.trim();
-  setLoading(true, 'Menyimpan kode akses desa...');
-  try {
-    const res = await callGas('resetDesaPin', STATE.resetPinDesaId, pin, STATE.token);
-    closeModal('modalResetDesaPin');
-    STATE.bootstrap = res.data;
-    renderDesaView();
-    showToast('success', 'Kode Akses Diperbarui', 'Kode login untuk ' + res.nama_desa + ' berhasil disimpan.');
-  } catch (err) {
-    showToast('error', 'Gagal Mengatur PIN', err.message);
-  } finally {
-    setLoading(false);
-  }
-}
-
 async function handleChangeKecamatanPin(e) {
   e.preventDefault();
   const oldPin = document.getElementById('kecOldPin').value.trim();
@@ -1012,14 +882,9 @@ async function handleChangeKecamatanPin(e) {
  * ========================================================================== */
 
 function openModalTambahDesa() {
-  if (!isKecamatan()) {
-    openModalBuatEvaluasi(STATE.session.id_desa);
-    return;
-  }
   const th = (STATE.bootstrap && STATE.bootstrap.teamSettings && STATE.bootstrap.teamSettings.tahun_default) || new Date().getFullYear();
   document.getElementById('tdNamaDesa').value = '';
   document.getElementById('tdTahun').value = th;
-  document.getElementById('tdKodeAkses').value = '123456';
   document.getElementById('tdTglBpd').value = '';
   document.getElementById('tdTglTerima').value = todayIso();
   document.getElementById('tdBuatEval').checked = true;
@@ -1034,7 +899,6 @@ async function submitTambahDesa(e) {
     const res = await callGas('createDesa', {
       nama_desa: document.getElementById('tdNamaDesa').value,
       tahun_aktif: document.getElementById('tdTahun').value,
-      kode_akses: document.getElementById('tdKodeAkses').value,
       buat_evaluasi: document.getElementById('tdBuatEval').checked,
       jenis_awal: document.getElementById('tdJenis').value,
       tanggal_sepakat_bpd: document.getElementById('tdTglBpd').value,
@@ -1615,7 +1479,6 @@ function renderTahap2() {
             '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">' +
               '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
                 '<button type="button" class="btn btn-outline btn-sm" onclick="navigate(\'laporan\')">Lihat Pratinjau Cetak &rarr;</button>' +
-                (ev.status_evaluasi !== 'Disetujui Camat' ? '<button type="button" class="btn btn-warning btn-sm" onclick="openReturnDesaModal()">Kembalikan ke Desa</button>' : '') +
               '</div>' +
               '<button type="submit" class="btn btn-success">Simpan Kesimpulan &amp; Hasil Evaluasi</button>' +
             '</div>' +
@@ -2396,70 +2259,14 @@ async function refreshBootstrapQuiet() {
 }
 
 /* ==========================================================================
- * WORKFLOW DESA <-> KECAMATAN (KIRIM PENGAJUAN & KEMBALIKAN PERBAIKAN)
+ * HAPUS EVALUASI & HAPUS DESA (TIM EVALUASI KECAMATAN)
  * ========================================================================== */
 
-function openSubmitDesaModal() {
-  if (!STATE.activeDetail) return;
-  const ev = STATE.activeDetail.evaluasi;
-  const stats = ev.stats;
-  const isRev = ev.status_evaluasi === 'Perlu Perbaikan';
-
-  document.getElementById('submitDesaTitle').textContent = isRev
-    ? 'Kirim Ulang Perbaikan ke Kecamatan'
-    : 'Kirim Pengajuan ke Tim Evaluasi Kecamatan';
-  document.getElementById('submitDesaConfirmBtn').textContent = isRev
-    ? 'Kirim Ulang Perbaikan'
-    : 'Kirim ke Kecamatan Sekarang';
-
-  document.getElementById('submitDesaSummary').innerHTML = stats.missing_items.length > 0
-    ? '<div class="alert alert-warning"><div><b>Perhatian — Kelengkapan PDF ' + stats.persen_pdf + '% (' + stats.missing_items.length + ' PDF wajib belum diunggah).</b><br>Anda tetap dapat mengirim, namun status akan tercatat <b>"Belum Lengkap"</b> dan waktu evaluasi Kecamatan akan dihitung ulang setelah seluruh PDF lengkap.</div></div>'
-    : '<div class="alert alert-success"><div><b>Seluruh PDF wajib lengkap (100%)!</b> Pengajuan siap dikirim untuk dievaluasi oleh Tim Kecamatan.</div></div>';
-
-  document.getElementById('subTglBpd').value = ev.tanggal_sepakat_bpd || '';
-  document.getElementById('subTglKirim').value = ev.tanggal_terima_dokumen || todayIso();
-  document.getElementById('subCatatanDesa').value = ev.catatan_revisi_desa || '';
-  openModal('modalSubmitDesa');
-}
-
-async function confirmSubmitEvaluasiByDesa(e) {
-  e.preventDefault();
-  if (Object.keys(STATE.dirtyPenilaian).length > 0) {
-    await saveBatchPenilaian();
-  }
-  setLoading(true, 'Mengirim pengajuan ke Tim Evaluasi Kecamatan...');
-  try {
-    const res = await callGas('submitEvaluasiByDesa', STATE.activeEvalId, {
-      tanggal_sepakat_bpd: document.getElementById('subTglBpd').value,
-      tanggal_terima_dokumen: document.getElementById('subTglKirim').value,
-      catatan_revisi_desa: document.getElementById('subCatatanDesa').value
-    }, STATE.token);
-    closeModal('modalSubmitDesa');
-    STATE.activeDetail = res.detail;
-    STATE.bootstrap = res.data;
-    renderAllChromeBadges();
-    renderDashboard();
-    renderActiveEvalViews();
-    showToast('success', 'Pengajuan Terkirim', 'Status kini "' + res.detail.evaluasi.status_evaluasi + '". Menunggu evaluasi Tim Kecamatan.');
-  } catch (err) {
-    showToast('error', 'Gagal Mengirim', err.message, 6000);
-  } finally {
-    setLoading(false);
-  }
-}
-
-function openReturnDesaModal() {
-  if (!STATE.activeDetail) return;
-  document.getElementById('returnCatatanInput').value = STATE.activeDetail.evaluasi.catatan_umum || '';
-  openModal('modalReturnDesa');
-}
-
 async function confirmDeleteEvaluasi(idEval, label) {
-  if (!isKecamatan()) return;
   const ok = await customConfirm(
     'Hapus Evaluasi Desa',
     'Yakin ingin menghapus sesi evaluasi <b>' + esc(label) + '</b>?<br><br>' +
-    '&bull; Seluruh checklist dokumen, lembar kerja (1.1–2.4.7), dan kesimpulan akan <b>terhapus di Kecamatan maupun di portal Desa</b>.<br>' +
+    '&bull; Seluruh checklist dokumen, lembar kerja (1.1–2.4.7), dan kesimpulan akan dihapus permanen.<br>' +
     '&bull; Folder Google Drive evaluasi akan dipindahkan ke <b>Sampah (Trash)</b>.<br>' +
     '&bull; Tindakan ini dicatat di <b>Log Audit</b>.',
     'Ya, Hapus Evaluasi',
@@ -2488,7 +2295,7 @@ async function confirmDeleteEvaluasi(idEval, label) {
     if (STATE.view !== 'dashboard' && !STATE.activeEvalId) {
       navigate('dashboard');
     }
-    showToast('success', 'Evaluasi Dihapus', res.deleted_label + ' berhasil dihapus dari Kecamatan dan Desa.');
+    showToast('success', 'Evaluasi Dihapus', res.deleted_label + ' berhasil dihapus.');
   } catch (err) {
     showToast('error', 'Gagal Menghapus', err.message, 6000);
   } finally {
@@ -2497,12 +2304,11 @@ async function confirmDeleteEvaluasi(idEval, label) {
 }
 
 async function confirmDeleteDesa(idDesa, namaDesa) {
-  if (!isKecamatan()) return;
   const evalCount = (STATE.bootstrap && STATE.bootstrap.evaluasi || []).filter(e => e.id_desa === idDesa).length;
   const ok = await customConfirm(
     'Hapus Desa & Seluruh Evaluasinya',
     'Yakin ingin menghapus <b>' + esc(namaDesa) + '</b> beserta <b>' + evalCount + ' sesi evaluasi</b>?<br><br>' +
-    '&bull; Data desa, akun login desa, seluruh checklist, lembar kerja, dan kesimpulan akan <b>terhapus total</b> (Desa tidak dapat login lagi).<br>' +
+    '&bull; Data desa, seluruh checklist, lembar kerja, dan kesimpulan akan <b>terhapus total</b>.<br>' +
     '&bull; Folder Google Drive terkait dipindahkan ke <b>Sampah (Trash)</b>.<br>' +
     '&bull; Tindakan ini dicatat di <b>Log Audit</b>.',
     'Ya, Hapus Desa',
@@ -2532,26 +2338,6 @@ async function confirmDeleteDesa(idDesa, namaDesa) {
     showToast('success', 'Desa Dihapus', res.deleted_label + ' beserta ' + res.stats.evaluasi + ' evaluasinya telah dihapus.');
   } catch (err) {
     showToast('error', 'Gagal Menghapus Desa', err.message, 6000);
-  } finally {
-    setLoading(false);
-  }
-}
-
-async function confirmReturnEvaluasiToDesa(e) {
-  e.preventDefault();
-  const catatan = document.getElementById('returnCatatanInput').value.trim();
-  setLoading(true, 'Mengembalikan evaluasi ke desa untuk perbaikan...');
-  try {
-    const res = await callGas('returnEvaluasiToDesa', STATE.activeEvalId, catatan, STATE.token);
-    closeModal('modalReturnDesa');
-    STATE.activeDetail = res.detail;
-    STATE.bootstrap = res.data;
-    renderAllChromeBadges();
-    renderDashboard();
-    renderActiveEvalViews();
-    showToast('success', 'Dikembalikan ke Desa', 'Status menjadi "Perlu Perbaikan" dan akses edit desa dibuka kembali.');
-  } catch (err) {
-    showToast('error', 'Gagal Mengembalikan', err.message, 6000);
   } finally {
     setLoading(false);
   }

@@ -67,18 +67,18 @@ Saat Web App pertama kali dibuka (atau ketika menekan tombol **Cek Sistem** di f
 - **Berbagi dengan Tim Kecamatan**: Bagikan folder `EVALUASI_APBDes_KECAMATAN` (Viewer/Editor) ke akun Google anggota Tim Evaluasi agar seluruh tautan PDF di lembar cetak dapat langsung dibuka.
 - **Pencadangan**: Karena seluruh data tersimpan di Google Sheets dan PDF di Google Drive, Anda dapat melakukan backup rutin langsung melalui Google Drive.
 
-## 6. Alur Dua Peran: Input oleh Desa & Evaluasi oleh Kecamatan
+## 6. Hak Akses Aplikasi (Khusus Tim Evaluasi Kecamatan)
 
-Aplikasi ini memisahkan hak akses **Operator Desa** dan **Tim Evaluasi Kecamatan** (tanpa OAuth eksternal, menggunakan token sesi `CacheService` 6 jam dan PIN ter-hash SHA-256):
+Aplikasi ini dirancang **khusus untuk internal Tim Evaluasi Kecamatan Waru** (Ketua: Camat, Sekretaris: Kasi PMD, Anggota: Unsur Kecamatan & UPT terkait) guna mengevaluasi **Rancangan Perdes APB Desa / Perubahan APB Desa (RAPBDes)**. Tidak ada portal login Operator Desa.
 
-| Peran | Kode Akses Awal (Demo) | Hak Akses & Tugas |
-| :--- | :--- | :--- |
-| **Operator Desa** | `123456` *(dapat diatur berbeda per desa oleh Kecamatan)* | Melihat data **desanya sendiri**, membuat usulan APBDes/Perubahan baru, mengisi nomor/tanggal & mengunggah PDF **Dokumen Utama (`U1` / `U2`)**, **Dokumen Penunjang Desa (`PD1–PD8`)**, dan **Bukti Verifikasi milik Desa** pada Lembar Kerja (`1.1–1.3`, `2.1.1–2.1.2`, `2.2.1–2.2.3`, `2.3.1`, `2.3.3–2.3.4`, `2.4.1–2.4.7`), lalu klik **Kirim ke Kecamatan**. **Tidak dapat** mengubah nilai `Ya/Tidak`, mengunggah ke butir regulasi Tim (`2.3.2`, `2.3.5`, `2.3.6`, `2.3.7`), mengisi pengecualian resmi, mengedit regulasi, atau menyetujui Camat. |
-| **Tim Evaluasi Kecamatan** | `admin2026` *(segera ganti di menu Tim Evaluasi)* | Melihat seluruh desa, mengelola desa & kode akses desa, mengatur Tim Evaluasi & kop surat, menyiapkan **7 PDF Regulasi Acuan (`PT1–PT7`)** yang otomatis terhubung ke butir `2.3.2` (`PT2`), `2.3.5` & `2.3.6` (`PT5`), dan `2.3.7` (`PT6`), menilai **Ya/Tidak**, mengisi alasan pengecualian resmi, mengembalikan evaluasi (**Perlu Perbaikan**), menyetujui (**Disetujui Camat**), arsip ke Drive `Hasil_Evaluasi`, dan membaca **Audit Log**. |
+- **Kode Akses Awal Tim Evaluasi Kecamatan:** `admin2026` *(segera ganti di menu **Desa, Tim & Regulasi → Tim Evaluasi & Kop Surat**)*.
+- **Cakupan Kerja:**
+  - Mengelola data desa (*Desa Sesulu*, *Desa Bangun Mulya*, *Desa Api-Api*, tambah/hapus desa & sesi evaluasi).
+  - Menyiapkan **7 PDF Regulasi Acuan (`PT1–PT7`)** yang otomatis terhubung ke butir `2.3.2` (`PT2`), `2.3.5` & `2.3.6` (`PT5`), dan `2.3.7` (`PT6`).
+  - Memverifikasi dokumen masuk dari Desa (`U1–U2`, `PD1–PD8`), aturan 3 hari BPD, serta menilai **Ya/Tidak** pada 22 butir Lembar Kerja (`1.1–1.3`, `2.1.1–2.4.7`) dengan kewajiban PDF alat verifikasi.
+  - Mencetak format resmi Perbup (persis foto), ekspor Word (`.doc`), arsip ke Drive `Hasil_Evaluasi`, dan memantau **Audit Log**.
 
 ### Alur Status Evaluasi
-1. **`Draft Desa`** — Desa melengkapi form & mengunggah PDF wajib.
-2. **`Menunggu Evaluasi`** — Desa klik **Kirim ke Kecamatan** (input desa terkunci sementara agar dokumen tidak berubah saat dievaluasi).
-3. **`Perlu Perbaikan`** — Kecamatan mengembalikan evaluasi dengan catatan perbaikan → akses edit & revisi PDF **terbuka kembali untuk Desa**.
-4. **`Perbaikan Diajukan`** — Desa mengunggah PDF revisi & klik **Kirim Ulang Perbaikan**.
-5. **`Disetujui Camat`** — Evaluasi selesai & terkunci final (hanya bisa dibuka jika seluruh PDF wajib terverifikasi atau memiliki alasan pengecualian resmi + seluruh butir `Ya/Tidak` terisi).
+1. **`Draft`** — Proses pemeriksaan kelengkapan dokumen & penilaian Lembar Kerja oleh Tim Evaluasi Kecamatan.
+2. **`Perlu Perbaikan`** — Hasil evaluasi ditetapkan *"Untuk Diperbaiki Desa"*.
+3. **`Disetujui Camat`** — Evaluasi selesai & terkunci final (hanya dapat ditetapkan jika seluruh PDF wajib terverifikasi atau memiliki alasan pengecualian resmi + seluruh butir `Ya/Tidak` terisi).
