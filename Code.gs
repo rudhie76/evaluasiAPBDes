@@ -977,6 +977,11 @@ function readAllRows_(sheetName, existingSs) {
   const values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
   const headers = values[0].map(String);
   const out = [];
+  const stringCols = {
+    id_desa: 1, id_evaluasi: 1, id_eval_doc: 1, id_penilaian: 1, id_log: 1,
+    kode: 1, kode_item: 1, tahun_aktif: 1, tahun_anggaran: 1, nomor_dokumen: 1,
+    ref_regulasi: 1, bagian: 1, kategori: 1
+  };
   for (let i = 1; i < values.length; i++) {
     const rowObj = {};
     let hasValue = false;
@@ -984,6 +989,8 @@ function readAllRows_(sheetName, existingSs) {
       let val = values[i][c];
       if (val instanceof Date) {
         val = formatDateValue_(val);
+      } else if (stringCols[headers[c]] && val !== '' && val !== null && val !== undefined) {
+        val = String(val).trim();
       }
       rowObj[headers[c]] = val === null || val === undefined ? '' : val;
       if (val !== '' && val !== null && val !== undefined) hasValue = true;
@@ -1644,14 +1651,16 @@ function buildDefaultNarasiTahap1_(namaDesa, jenis, tahun) {
  * ============================================================================ */
 
 function getChecklistTemplate_(kode) {
+  const k = String(kode === null || kode === undefined ? '' : kode).trim();
   const all = CHECKLIST_TEMPLATES.Utama
     .concat(CHECKLIST_TEMPLATES.Penunjang_Desa)
     .concat(CHECKLIST_TEMPLATES.Penunjang_Tim);
-  return all.find(t => t.kode === kode) || null;
+  return all.find(t => String(t.kode) === k) || null;
 }
 
 function getPenilaianTemplate_(kode) {
-  return PENILAIAN_TEMPLATES.find(t => t.kode === kode) || null;
+  const k = String(kode === null || kode === undefined ? '' : kode).trim();
+  return PENILAIAN_TEMPLATES.find(t => String(t.kode) === k) || null;
 }
 
 function isItemApplicable_(berlakuUntuk, jenisEvaluasi) {
@@ -1670,10 +1679,12 @@ function isItemVerified_(item) {
 }
 
 function enrichChecklistRow_(row, jenisEvaluasi) {
-  const tpl = getChecklistTemplate_(row.kode_item) || {};
+  const kodeItem = String(row.kode_item === null || row.kode_item === undefined ? '' : row.kode_item).trim();
+  const tpl = getChecklistTemplate_(kodeItem) || {};
   const berlaku = row.berlaku_untuk || tpl.berlaku_untuk || 'ALL';
   const sumber = row.sumber_input || tpl.sumber_input || (row.kategori === 'Penunjang_Tim' ? 'Tim Evaluasi' : 'Desa');
   return Object.assign({}, row, {
+    kode_item: kodeItem,
     sumber_input: sumber,
     berlaku_untuk: berlaku,
     is_applicable: isItemApplicable_(berlaku, jenisEvaluasi),
@@ -1682,10 +1693,12 @@ function enrichChecklistRow_(row, jenisEvaluasi) {
 }
 
 function enrichPenilaianRow_(row, jenisEvaluasi) {
-  const tpl = getPenilaianTemplate_(row.kode) || {};
+  const kodeStr = String(row.kode === null || row.kode === undefined ? '' : row.kode).trim();
+  const tpl = getPenilaianTemplate_(kodeStr) || {};
   const berlaku = row.berlaku_untuk || tpl.berlaku_untuk || 'ALL';
   const sumber = row.sumber_input || tpl.sumber_input || 'Desa';
   return Object.assign({}, row, {
+    kode: kodeStr,
     sub: tpl.sub || (row.bagian === '1_Administrasi_Legalitas' ? '1. Aspek Administrasi dan Legalitas' : '2. Aspek Kebijakan dan Struktur'),
     sumber_input: sumber,
     berlaku_untuk: berlaku,

@@ -1465,12 +1465,13 @@ function renderTahap2() {
   const flt = STATE.tahap2Filter;
 
   const filtered = d.penilaian.filter(function (p) {
-    if (flt === 'bag1') return p.bagian === '1_Administrasi_Legalitas';
-    if (flt === '2.1') return p.kode.indexOf('2.1.') === 0;
-    if (flt === '2.2') return p.kode.indexOf('2.2.') === 0;
-    if (flt === '2.3') return p.kode.indexOf('2.3.') === 0;
-    if (flt === '2.4') return p.kode.indexOf('2.4.') === 0;
-    if (flt === 'missing_pdf') return p.is_applicable !== false && !p.pdf_file_id && !(p.pengecualian_alasan && p.pengecualian_alasan.length >= 10);
+    const k = String(p.kode === null || p.kode === undefined ? '' : p.kode).trim();
+    if (flt === 'bag1') return String(p.bagian || '') === '1_Administrasi_Legalitas';
+    if (flt === '2.1') return k.indexOf('2.1.') === 0 || k === '2.1';
+    if (flt === '2.2') return k.indexOf('2.2.') === 0 || k === '2.2';
+    if (flt === '2.3') return k.indexOf('2.3.') === 0 || k === '2.3';
+    if (flt === '2.4') return k.indexOf('2.4.') === 0 || k === '2.4';
+    if (flt === 'missing_pdf') return p.is_applicable !== false && !p.pdf_file_id && !(p.pengecualian_alasan && String(p.pengecualian_alasan).length >= 10);
     if (flt === 'unassessed') return p.is_applicable !== false && p.kesesuaian !== 'Ya' && p.kesesuaian !== 'Tidak';
     return true;
   });
@@ -1479,14 +1480,21 @@ function renderTahap2() {
   const desaMode = isDesa();
   const editable = canEditEval(ev);
   const rowsHtml = filtered.length === 0
-    ? '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted);">Tidak ada butir pada filter ini.</td></tr>'
+    ? '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted);">' +
+        (d.penilaian.length === 0
+          ? 'Data butir Lembar Kerja belum tersedia untuk evaluasi ini. Klik <b>Segarkan</b> atau periksa sheet <code>Penilaian_Item</code>.'
+          : 'Tidak ada butir pada filter ini.') +
+      '</td></tr>'
     : filtered.map(function (p) {
+        const kodeStr = String(p.kode === null || p.kode === undefined ? '' : p.kode).trim();
+        const alatStr = String(p.alat_verifikasi_wajib || '');
+        const subStr = String(p.sub || '');
         let headerRow = '';
-        if (p.sub !== lastSub) {
-          lastSub = p.sub;
-          headerRow = '<tr class="sub-header-row"><td colspan="5">' + esc(p.sub) + '</td></tr>';
+        if (subStr && subStr !== lastSub) {
+          lastSub = subStr;
+          headerRow = '<tr class="sub-header-row"><td colspan="5">' + esc(subStr) + '</td></tr>';
         }
-        const sug = p.kode + '_' + p.alat_verifikasi_wajib.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 40) + '.pdf';
+        const sug = kodeStr + '_' + alatStr.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 40) + '.pdf';
         const idSafe = escAttr(p.id_penilaian);
         const isTimOwned = p.sumber_input === 'Tim Evaluasi';
         const isApp = p.is_applicable !== false;
@@ -1509,15 +1517,15 @@ function renderTahap2() {
 
         const pdfHtml = (!isApp && !p.pdf_file_id)
           ? '<div class="locked-chip" style="text-align:center;">Tidak wajib (Khusus Perubahan APBDes)</div>' +
-            (canUploadHere ? '<div class="pdf-actions" style="margin-top:4px;"><button type="button" class="btn btn-outline btn-xs" onclick="openUploadModal(\'penilaian\',\'' + jsArg(p.id_penilaian) + '\',\'' + jsArg(p.kode + ' — ' + p.alat_verifikasi_wajib) + '\',\'' + jsArg(sug) + '\')">Unggah Opsional</button></div>' : '')
-          : buildPdfSlotHtml(p, 'penilaian', p.id_penilaian, p.kode + ' — ' + p.alat_verifikasi_wajib, sug, true, canUploadHere);
+            (canUploadHere ? '<div class="pdf-actions" style="margin-top:4px;"><button type="button" class="btn btn-outline btn-xs" onclick="openUploadModal(\'penilaian\',\'' + jsArg(p.id_penilaian) + '\',\'' + jsArg(kodeStr + ' — ' + alatStr) + '\',\'' + jsArg(sug) + '\')">Unggah Opsional</button></div>' : '')
+          : buildPdfSlotHtml(p, 'penilaian', p.id_penilaian, kodeStr + ' — ' + alatStr, sug, true, canUploadHere);
 
         return headerRow +
           '<tr' + (!isApp ? ' style="opacity:0.7;"' : '') + '>' +
-            '<td style="width:68px;"><span class="badge ' + (isApp ? 'badge-primary' : 'badge-muted') + '">' + esc(p.kode) + '</span></td>' +
+            '<td style="width:68px;"><span class="badge ' + (isApp ? 'badge-primary' : 'badge-muted') + '">' + esc(kodeStr) + '</span></td>' +
             '<td style="min-width:270px;">' +
               '<div style="font-weight:600;line-height:1.4;">' + esc(p.aspek) + '</div>' +
-              '<div style="font-size:11.5px;color:var(--text-muted);margin-top:5px;"><b>Alat Verifikasi:</b> ' + esc(p.alat_verifikasi_wajib) + ownerBadge + scopeBadge + '</div>' +
+              '<div style="font-size:11.5px;color:var(--text-muted);margin-top:5px;"><b>Alat Verifikasi:</b> ' + esc(alatStr) + ownerBadge + scopeBadge + '</div>' +
               (p.keterangan_standar ? '<div style="font-size:11px;color:var(--primary);margin-top:3px;"><i>Panduan: ' + esc(p.keterangan_standar) + '</i></div>' : '') +
             '</td>' +
             '<td style="width:128px;">' + kesCell + '</td>' +
