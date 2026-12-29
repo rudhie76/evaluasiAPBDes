@@ -667,6 +667,21 @@ function getOrCreateSpreadsheet_() {
   return ss;
 }
 
+function ensureTextFormatColumns_(sheet, sheetName, headers) {
+  try {
+    const textCols = [];
+    if (sheetName === SHEET_NAMES.PENILAIAN_ITEM) textCols.push('kode');
+    if (sheetName === SHEET_NAMES.DOKUMEN_CHECKLIST) textCols.push('kode_item');
+    textCols.forEach(colName => {
+      const idx = headers.indexOf(colName);
+      if (idx !== -1) {
+        const rows = Math.max(sheet.getMaxRows() - 1, 1);
+        sheet.getRange(2, idx + 1, rows, 1).setNumberFormat('@');
+      }
+    });
+  } catch (e) { /* ignore formatting errors */ }
+}
+
 function ensureAllSheets_(ss) {
   const existingNames = ss.getSheets().map(s => s.getName());
   Object.keys(SHEET_HEADERS).forEach(sheetName => {
@@ -676,6 +691,7 @@ function ensureAllSheets_(ss) {
       sheet = ss.insertSheet(sheetName);
       sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
       formatHeaderRow_(sheet, headers.length);
+      ensureTextFormatColumns_(sheet, sheetName, headers);
     } else {
       // Pastikan kolom header lengkap tanpa menghapus data existing
       const lastCol = Math.max(sheet.getLastColumn(), 1);
@@ -683,6 +699,7 @@ function ensureAllSheets_(ss) {
       if (currentHeaders.length === 1 && !currentHeaders[0]) {
         sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
         formatHeaderRow_(sheet, headers.length);
+        ensureTextFormatColumns_(sheet, sheetName, headers);
       } else {
         headers.forEach((h, idx) => {
           if (currentHeaders.indexOf(h) === -1) {
@@ -690,7 +707,9 @@ function ensureAllSheets_(ss) {
             sheet.getRange(1, newCol).setValue(h);
           }
         });
-        formatHeaderRow_(sheet, Math.max(sheet.getLastColumn(), headers.length));
+        const finalHeaders = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), headers.length)).getValues()[0].map(String);
+        formatHeaderRow_(sheet, finalHeaders.length);
+        ensureTextFormatColumns_(sheet, sheetName, finalHeaders);
       }
     }
   });
@@ -977,11 +996,6 @@ function readAllRows_(sheetName, existingSs) {
   const values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
   const headers = values[0].map(String);
   const out = [];
-  const stringCols = {
-    id_desa: 1, id_evaluasi: 1, id_eval_doc: 1, id_penilaian: 1, id_log: 1,
-    kode: 1, kode_item: 1, tahun_aktif: 1, tahun_anggaran: 1, nomor_dokumen: 1,
-    ref_regulasi: 1, bagian: 1, kategori: 1
-  };
   for (let i = 1; i < values.length; i++) {
     const rowObj = {};
     let hasValue = false;
@@ -989,8 +1003,6 @@ function readAllRows_(sheetName, existingSs) {
       let val = values[i][c];
       if (val instanceof Date) {
         val = formatDateValue_(val);
-      } else if (stringCols[headers[c]] && val !== '' && val !== null && val !== undefined) {
-        val = String(val).trim();
       }
       rowObj[headers[c]] = val === null || val === undefined ? '' : val;
       if (val !== '' && val !== null && val !== undefined) hasValue = true;
@@ -1005,7 +1017,14 @@ function appendRowObj_(sheetName, obj, existingSs) {
   const sheet = ss.getSheetByName(sheetName);
   const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(String);
   const row = headers.map(h => (obj[h] === undefined || obj[h] === null ? '' : obj[h]));
-  sheet.appendRow(row);
+  const nextRow = sheet.getLastRow() + 1;
+  const rng = sheet.getRange(nextRow, 1, 1, headers.length);
+  const textCol = sheetName === SHEET_NAMES.PENILAIAN_ITEM ? 'kode' : (sheetName === SHEET_NAMES.DOKUMEN_CHECKLIST ? 'kode_item' : '');
+  if (textCol) {
+    const tIdx = headers.indexOf(textCol);
+    if (tIdx !== -1) sheet.getRange(nextRow, tIdx + 1, 1, 1).setNumberFormat('@');
+  }
+  rng.setValues([row]);
 }
 
 function appendRowObjsBatch_(sheetName, objs, existingSs) {
@@ -1015,6 +1034,11 @@ function appendRowObjsBatch_(sheetName, objs, existingSs) {
   const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(String);
   const rows = objs.map(obj => headers.map(h => (obj[h] === undefined || obj[h] === null ? '' : obj[h])));
   const startRow = sheet.getLastRow() + 1;
+  const textCol = sheetName === SHEET_NAMES.PENILAIAN_ITEM ? 'kode' : (sheetName === SHEET_NAMES.DOKUMEN_CHECKLIST ? 'kode_item' : '');
+  if (textCol) {
+    const tIdx = headers.indexOf(textCol);
+    if (tIdx !== -1) sheet.getRange(startRow, tIdx + 1, rows.length, 1).setNumberFormat('@');
+  }
   sheet.getRange(startRow, 1, rows.length, headers.length).setValues(rows);
 }
 
@@ -1651,16 +1675,133 @@ function buildDefaultNarasiTahap1_(namaDesa, jenis, tahun) {
  * ============================================================================ */
 
 function getChecklistTemplate_(kode) {
-  const k = String(kode === null || kode === undefined ? '' : kode).trim();
   const all = CHECKLIST_TEMPLATES.Utama
     .concat(CHECKLIST_TEMPLATES.Penunjang_Desa)
     .concat(CHECKLIST_TEMPLATES.Penunjang_Tim);
-  return all.find(t => String(t.kode) === k) || null;
+  return all.find(t => t.kode === kode) || null;
 }
 
 function getPenilaianTemplate_(kode) {
   const k = String(kode === null || kode === undefined ? '' : kode).trim();
-  return PENILAIAN_TEMPLATES.find(t => String(t.kode) === k) || null;
+  return PENILAIAN_TEMPLATES.find(t => t.kode === k) || null;
+}
+
+function getPenilaianOrderIndex_(kode) {
+  const k = String(kode === null || kode === undefined ? '' : kode).trim();
+  const idx = PENILAIAN_TEMPLATES.findIndex(t => t.kode === k);
+  return idx === -1 ? 999 : idx;
+}
+
+/**
+ * Memulihkan kode butir Lembar Kerja (1.1–1.3, 2.1.1–2.4.7) jika Google Sheets
+ * otomatis mengonversinya menjadi Date (mis. "2001-01-02") atau Number (1.1).
+ */
+function recoverPenilaianKode_(row) {
+  const rawKode = String(row && row.kode !== null && row.kode !== undefined ? row.kode : '').trim();
+  if (getPenilaianTemplate_(rawKode)) return rawKode;
+  const idPen = String(row && row.id_penilaian ? row.id_penilaian : '').trim();
+  const usIdx = idPen.lastIndexOf('_');
+  if (usIdx !== -1) {
+    const suffix = idPen.slice(usIdx + 1).trim();
+    if (getPenilaianTemplate_(suffix)) return suffix;
+  }
+  return rawKode;
+}
+
+/**
+ * Auto-repair baris Penilaian_Item untuk satu evaluasi:
+ * 1. Memperbaiki sel `kode` yang sempat berubah jadi Date/Number menjadi plain text (@).
+ * 2. Melengkapi butir Template 1 & 2 (22 butir) bila ada yang hilang pada sheet lama.
+ */
+function ensureAndRepairPenilaianForEval_(idEvaluasi, ss) {
+  const sheet = ss.getSheetByName(SHEET_NAMES.PENILAIAN_ITEM);
+  if (!sheet) return;
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastCol < 1) return;
+
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  const idIdx = headers.indexOf('id_penilaian');
+  const evalIdx = headers.indexOf('id_evaluasi');
+  const kodeIdx = headers.indexOf('kode');
+  const bagIdx = headers.indexOf('bagian');
+  if (idIdx === -1 || evalIdx === -1 || kodeIdx === -1) return;
+
+  const presentCodes = {};
+  const fixes = [];
+
+  if (lastRow >= 2) {
+    const data = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    for (let i = 0; i < data.length; i++) {
+      if (String(data[i][evalIdx] || '') !== String(idEvaluasi)) continue;
+      const rawCell = data[i][kodeIdx];
+      const recKode = recoverPenilaianKode_({
+        id_penilaian: data[i][idIdx],
+        kode: rawCell instanceof Date ? formatDateValue_(rawCell) : rawCell
+      });
+      if (recKode && getPenilaianTemplate_(recKode)) {
+        presentCodes[recKode] = true;
+        if (typeof rawCell !== 'string' || rawCell !== recKode) {
+          fixes.push({ rowNum: i + 2, kode: recKode, tpl: getPenilaianTemplate_(recKode) });
+        }
+      }
+    }
+  }
+
+  // Repair corrupted kode cells in-place with plain text format '@'
+  fixes.forEach(fx => {
+    const cell = sheet.getRange(fx.rowNum, kodeIdx + 1);
+    cell.setNumberFormat('@');
+    cell.setValue(fx.kode);
+    if (bagIdx !== -1 && fx.tpl && fx.tpl.bagian) {
+      sheet.getRange(fx.rowNum, bagIdx + 1).setValue(fx.tpl.bagian);
+    }
+  });
+
+  // Restore any missing official Template 1 & 2 items
+  const missingTpls = PENILAIAN_TEMPLATES.filter(t => !presentCodes[t.kode]);
+  if (missingTpls.length > 0) {
+    const globalReg = readAllRows_(SHEET_NAMES.DOKUMEN_CHECKLIST, ss)
+      .filter(d => d.id_evaluasi === CONFIG.REPO_TIM_ID);
+    const missingRows = missingTpls.map(t => {
+      const regRef = t.ref_regulasi ? globalReg.find(g => g.kode_item === t.ref_regulasi && g.pdf_file_id) : null;
+      const useFileId = regRef ? regRef.pdf_file_id : '';
+      const useFileUrl = regRef ? regRef.pdf_file_url : '';
+      const useFileName = regRef ? regRef.pdf_nama_file : '';
+      const useFileSize = regRef ? (regRef.pdf_size_bytes || 0) : 0;
+      const useUploadedAt = regRef ? regRef.pdf_uploaded_at : '';
+      return {
+        id_penilaian: `${idEvaluasi}_${t.kode}`,
+        id_evaluasi: idEvaluasi,
+        bagian: t.bagian,
+        kode: t.kode,
+        aspek: t.aspek,
+        alat_verifikasi_wajib: t.alat_verifikasi_wajib,
+        kesesuaian: '',
+        pdf_file_id: useFileId,
+        pdf_file_url: useFileUrl,
+        pdf_nama_file: useFileName,
+        pdf_uploaded_at: useUploadedAt,
+        keterangan: '',
+        pdf_size_bytes: useFileSize,
+        pengecualian_alasan: '',
+        riwayat_revisi_json: useFileId ? JSON.stringify([{
+          versi: 1,
+          file_id: useFileId,
+          file_url: useFileUrl,
+          file_name: useFileName,
+          size_bytes: useFileSize,
+          uploaded_at: useUploadedAt,
+          aktor: 'Sinkron Regulasi Tim'
+        }]) : '[]',
+        sumber_input: t.sumber_input || 'Desa',
+        berlaku_untuk: t.berlaku_untuk || 'ALL',
+        keterangan_standar: t.keterangan_standar || '',
+        ref_regulasi: t.ref_regulasi || ''
+      };
+    });
+    appendRowObjsBatch_(SHEET_NAMES.PENILAIAN_ITEM, missingRows, ss);
+  }
 }
 
 function isItemApplicable_(berlakuUntuk, jenisEvaluasi) {
@@ -1679,12 +1820,10 @@ function isItemVerified_(item) {
 }
 
 function enrichChecklistRow_(row, jenisEvaluasi) {
-  const kodeItem = String(row.kode_item === null || row.kode_item === undefined ? '' : row.kode_item).trim();
-  const tpl = getChecklistTemplate_(kodeItem) || {};
+  const tpl = getChecklistTemplate_(row.kode_item) || {};
   const berlaku = row.berlaku_untuk || tpl.berlaku_untuk || 'ALL';
   const sumber = row.sumber_input || tpl.sumber_input || (row.kategori === 'Penunjang_Tim' ? 'Tim Evaluasi' : 'Desa');
   return Object.assign({}, row, {
-    kode_item: kodeItem,
     sumber_input: sumber,
     berlaku_untuk: berlaku,
     is_applicable: isItemApplicable_(berlaku, jenisEvaluasi),
@@ -1693,13 +1832,17 @@ function enrichChecklistRow_(row, jenisEvaluasi) {
 }
 
 function enrichPenilaianRow_(row, jenisEvaluasi) {
-  const kodeStr = String(row.kode === null || row.kode === undefined ? '' : row.kode).trim();
-  const tpl = getPenilaianTemplate_(kodeStr) || {};
+  const recoveredKode = recoverPenilaianKode_(row);
+  const tpl = getPenilaianTemplate_(recoveredKode) || {};
   const berlaku = row.berlaku_untuk || tpl.berlaku_untuk || 'ALL';
   const sumber = row.sumber_input || tpl.sumber_input || 'Desa';
+  const bagian = tpl.bagian || row.bagian || '2_Kebijakan_Struktur';
   return Object.assign({}, row, {
-    kode: kodeStr,
-    sub: tpl.sub || (row.bagian === '1_Administrasi_Legalitas' ? '1. Aspek Administrasi dan Legalitas' : '2. Aspek Kebijakan dan Struktur'),
+    kode: recoveredKode,
+    bagian: bagian,
+    aspek: row.aspek || tpl.aspek || '',
+    alat_verifikasi_wajib: row.alat_verifikasi_wajib || tpl.alat_verifikasi_wajib || '',
+    sub: tpl.sub || (bagian === '1_Administrasi_Legalitas' ? '1. Aspek Administrasi dan Legalitas' : '2. Aspek Kebijakan dan Struktur'),
     sumber_input: sumber,
     berlaku_untuk: berlaku,
     keterangan_standar: row.keterangan_standar || tpl.keterangan_standar || '',
@@ -2236,6 +2379,9 @@ function getEvaluasiDetailInternal_(idEvaluasi) {
   const evalRow = findRowById_(SHEET_NAMES.EVALUASI, 'id_evaluasi', idEvaluasi, ss);
   if (!evalRow) throw new Error('Data evaluasi tidak ditemukan.');
 
+  // Pastikan seluruh 22 butir Template 1 & 2 ada dan kode (1.1–2.4.7) tetap string murni
+  ensureAndRepairPenilaianForEval_(idEvaluasi, ss);
+
   const desa = sanitizeDesaRow_(findRowById_(SHEET_NAMES.DESA, 'id_desa', evalRow.id_desa, ss));
   const checklist = readAllRows_(SHEET_NAMES.DOKUMEN_CHECKLIST, ss)
     .filter(d => d.id_evaluasi === idEvaluasi)
@@ -2243,7 +2389,8 @@ function getEvaluasiDetailInternal_(idEvaluasi) {
 
   const penilaian = readAllRows_(SHEET_NAMES.PENILAIAN_ITEM, ss)
     .filter(p => p.id_evaluasi === idEvaluasi)
-    .map(p => enrichPenilaianRow_(p, evalRow.jenis));
+    .map(p => enrichPenilaianRow_(p, evalRow.jenis))
+    .sort((a, b) => getPenilaianOrderIndex_(a.kode) - getPenilaianOrderIndex_(b.kode));
 
   let kesimpulan = findRowById_(SHEET_NAMES.KESIMPULAN, 'id_evaluasi', idEvaluasi, ss);
   if (!kesimpulan) {
@@ -2523,7 +2670,8 @@ function syncRegulasiToEvaluasi(idEvaluasi, token) {
     const evalPens = readAllRows_(SHEET_NAMES.PENILAIAN_ITEM, ss).filter(p => p.id_evaluasi === idEvaluasi);
     let syncedPen = 0;
     evalPens.forEach(ep => {
-      const tpl = getPenilaianTemplate_(ep.kode);
+      const recKode = recoverPenilaianKode_(ep);
+      const tpl = getPenilaianTemplate_(recKode);
       const refCode = ep.ref_regulasi || (tpl && tpl.ref_regulasi) || '';
       if (refCode) {
         const src = repo.find(r => r.kode_item === refCode);
